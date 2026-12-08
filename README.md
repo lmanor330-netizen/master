@@ -36,6 +36,7 @@ It has two parts:
 | `config.TraccarProperties` | Binds and validates `TRACCAR_*` settings; `toString()` masks secrets |
 | `config.TraccarClientConfig` | Builds the JDK `HttpClient`-backed `RestClient` with timeouts and Basic auth |
 | `config.ApiSecurityProperties` / `config.SecurityConfig` | API credentials, stateless HTTP Basic auth, CORS |
+| `config.ApiSecretPasswordEncoder` | Cheap, constant-time check of the API secret on each request (see Security notes) |
 | `traccar.TraccarClient` | Calls Traccar `GET /api/devices` and `GET /api/positions`; maps failures to `TraccarException` |
 | `traccar.dto.*` | Traccar `Device` / `Position` models (unknown fields ignored) |
 | `vehicle.VehicleService` | Joins devices with latest positions, converts knots → km/h, derives status |
@@ -120,7 +121,9 @@ repository. `backend/.env.example` lists every variable with placeholder values.
 | `FLEETPRO_API_USERNAME` | yes | — | Username API clients must send |
 | `FLEETPRO_API_PASSWORD` | yes | — | Password API clients must send (≥ 12 characters recommended) |
 | `FLEETPRO_CORS_ALLOWED_ORIGINS` | no | none | Comma-separated origins allowed to call the API from a browser |
-| `PORT` | no | `8080` | HTTP port |
+| `PORT` | no | `8080` | HTTP port. Render sets it automatically (`10000`); do not set it yourself |
+| `SERVER_TOMCAT_THREADS_MAX` | no | `20` | Maximum request threads (kept small for 512 MB instances) |
+| `JAVA_OPTS` | no | see `backend/Dockerfile` | JVM options for the Docker image; the default is tuned for 512 MB |
 
 \* Without the Traccar settings the app still starts: `/api/health` reports
 `"traccarConfigured": false` and GPS endpoints return 503.
@@ -133,6 +136,16 @@ repository. `backend/.env.example` lists every variable with placeholder values.
 - HTTP Basic sends credentials with every request, so serve the API over **HTTPS** in any
   non-local environment (for example behind a TLS-terminating reverse proxy).
 - Give the Traccar account the least access it needs (a read-only user limited to fleet devices).
+- The API secret is checked with a salted SHA-256 digest and a constant-time comparison
+  (`ApiSecretPasswordEncoder`), not BCrypt. HTTP Basic checks the password on every request; on a
+  0.1-CPU instance BCrypt would slow every call and let anyone exhaust the CPU by sending random
+  passwords. The secret exists only in process memory (no stored hash to leak), so use a **long random
+  value** (for example `openssl rand -base64 32`).
+- Behind Render's TLS proxy the app trusts `X-Forwarded-Proto` only from private-network proxies
+  (`server.forward-headers-strategy: native`), so it knows requests arrived over HTTPS and sends
+  `Strict-Transport-Security`.
+- The Docker image runs as a non-root user, contains no credentials, and `.dockerignore` keeps
+  `.env` files and keys out of the build context.
 
 ---
 
@@ -185,15 +198,94 @@ The dashboard is still a static file: open `index.html` in a browser as before.
 
 ---
 
+## Deploying to Render (Docker)
+
+The backend ships with `backend/Dockerfile` (multi-stage: Maven + JDK 21 build, JRE 21 Alpine
+runtime) and `backend/.dockerignore`. The earlier deploy error
+`failed to read dockerfile: open Dockerfile: no such file or directory` happened because the
+repository had no Dockerfile.
+
+Create a **Web Service** from this repository with these exact values:
+
+| Render setting | Value |
+|----------------|-------|
+| Language | `Docker` |
+| Branch | `main` |
+| Root Directory | `backend` |
+| Dockerfile Path | `./Dockerfile` (relative to the Root Directory, i.e. `backend/Dockerfile`) |
+| Docker Build Context Directory | `.` (i.e. `backend/`) |
+| Docker Command | *(leave empty; the image's entrypoint starts the app)* |
+| Pre-Deploy Command | *(leave empty)* |
+| Instance Type | `Free` (512 MB RAM, 0.1 CPU) |
+| Health Check Path | `/api/health` |
+| Auto-Deploy | Your choice; `Off` means you deploy each commit manually |
+
+If you prefer to leave **Root Directory empty**, use Dockerfile Path `./backend/Dockerfile` and
+Docker Build Context Directory `./backend` instead. Both setups build the same image.
+
+**Environment variables** (Render → service → Environment). Enter real values only in Render, never in the repository:
+
+| Key | Value |
+|-----|-------|
+| `TRACCAR_URL` | Your Traccar base URL, e.g. `https://gps.example.com` |
+| `TRACCAR_EMAIL` | Email of a dedicated read-only Traccar user |
+| `TRACCAR_PASSWORD` | That user's password |
+| `FLEETPRO_API_USERNAME` | Username for API clients, e.g. `fleetpro-admin` |
+| `FLEETPRO_API_PASSWORD` | Long random secret (≥ 12 characters; e.g. `openssl rand -base64 32`) |
+| `FLEETPRO_CORS_ALLOWED_ORIGINS` | Origin(s) of the dashboard, e.g. `https://your-dashboard.example.com` (optional) |
+
+Do **not** set `PORT`; Render injects it and the app reads it (`server.port: ${PORT:8080}`).
+`JAVA_OPTS` and `SERVER_TOMCAT_THREADS_MAX` are optional overrides.
+
+### Free instance (512 MB) tuning
+
+- JVM: heap capped at 60% of the container (≈ 300 MB), Serial GC, C1-only JIT, metaspace 128 MB,
+  code cache 48 MB, 512 KB thread stacks, and exit on `OutOfMemoryError` so Render restarts the
+  instance. Override with `JAVA_OPTS`.
+- Tomcat: at most 20 request threads; JMX disabled; graceful shutdown (20 s).
+- Measured locally with `docker run --memory 512m --cpus 0.1`: ready in ~50 s, ~135 MB memory in use when idle.
+- Free instances sleep after about 15 minutes without traffic; the first request after that waits for
+  a cold start (about a minute).
+
+After deploying, check:
+
+```bash
+curl https://<your-service>.onrender.com/api/health
+```
+
+```bash
+curl -u "$FLEETPRO_API_USERNAME:$FLEETPRO_API_PASSWORD" https://<your-service>.onrender.com/api/vehicles
+```
+
+### Building the image locally
+
+```bash
+cd backend
+```
+
+```bash
+docker build -t fleetpro-backend .
+```
+
+```bash
+docker run --rm -p 8080:8080 --memory 512m --env-file .env fleetpro-backend
+```
+
+The image build skips tests to keep Render builds short; run `mvn clean verify` before merging.
+
+---
+
 ## Tests
 
-`mvn clean verify` runs 47 tests. None of them contact a real Traccar server.
+`mvn clean verify` runs 53 tests. None of them contact a real Traccar server.
 
 | Test | Covers |
 |------|--------|
 | `TraccarClientTest` | Mocked Traccar responses (`MockRestServiceServer`): parsing, Basic auth header, 401/403/500, malformed JSON, timeouts, connection errors, no secrets in logs or messages |
 | `TraccarClientTimeoutTest` | The real JDK HTTP client against a local fake server: read timeout fires, closed port maps to unavailable |
 | `TraccarPropertiesTest` | URL validation, credential masking, defaults |
+| `ApiSecretPasswordEncoderTest` | Secret matching, salting, malformed values never match |
+| `RenderPortConfigTest` | Production config reads `PORT` (default 8080) and honours proxy headers |
 | `VehicleServiceTest` | Device/position join, status rules, knots → km/h |
 | `VehicleControllerTest` | Endpoints, authentication, CORS, error-to-status mapping |
 | `FleetProApplicationTests` | Full app starts without Traccar config and returns 503 safely |

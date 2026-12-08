@@ -1,0 +1,27 @@
+# Keep the build context small and free of secrets.
+# Only pom.xml and src/ are needed to build the image.
+
+# Secrets and local environment files: never send them to the Docker daemon.
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+
+# Build output and caches (the image builds its own)
+target/
+.mvn/wrapper/maven-wrapper.jar
+
+# IDE, OS and VCS files
+.git/
+.gitignore
+.idea/
+*.iml
+.vscode/
+.DS_Store
+*.log
+
+# Docker files themselves
+Dockerfile
+.dockerignore
