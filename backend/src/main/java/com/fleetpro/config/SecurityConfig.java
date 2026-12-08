@@ -97,7 +97,9 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionFixation(fixation -> fixation.changeSessionId()))
                 .headers(headers -> headers
                         .contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY))
-                        .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.SAME_ORIGIN))
+                        // Cross-origin requests carry only the site origin (never paths); OpenStreetMap's tile
+                        // servers require a Referer and block tile requests without one.
+                        .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
                         .frameOptions(frame -> frame.deny()))
                 .addFilterBefore(new LoginRateLimitFilter(attempts, json), UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(new SessionUserFilter(users), SecurityContextHolderAwareRequestFilter.class);

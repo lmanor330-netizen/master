@@ -39,8 +39,10 @@ export class FleetMap {
         }
         this.map = L.map(element).setView([10.8, 79], 7);
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            attribution: '&copy; OpenStreetMap contributors',
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
             maxZoom: 19,
+            // OpenStreetMap's tile usage policy requires a Referer; send the site origin only.
+            referrerPolicy: 'strict-origin-when-cross-origin',
         }).addTo(this.map);
         this.markers = new Map();
         this.fitted = false;
