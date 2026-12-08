@@ -1,86 +1,119 @@
 package com.fleetpro.config;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.List;
+
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.servletapi.SecurityContextHolderAwareRequestFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-import java.util.List;
+import com.fleetpro.auth.AppUserRepository;
+import com.fleetpro.auth.CurrentUser;
+import com.fleetpro.auth.JsonResponses;
+import com.fleetpro.auth.LoginAttemptService;
+import com.fleetpro.auth.LoginRateLimitFilter;
+import com.fleetpro.auth.SessionUserFilter;
 
 /**
- * Stateless HTTP Basic security.
+ * Session-based security for the FleetPro web app and API, served from the same origin.
  *
  * <ul>
- *   <li>{@code GET /api/health} is public.</li>
- *   <li>Every other {@code /api/**} endpoint requires the credentials configured in
- *       {@code FLEETPRO_API_USERNAME} / {@code FLEETPRO_API_PASSWORD}.</li>
- *   <li>Anything else is denied.</li>
+ *   <li>Sign-in: {@code POST /api/auth/login} (form fields {@code username}, {@code password}); the
+ *       session cookie is HttpOnly, SameSite=Lax and Secure behind HTTPS. Repeated failures are locked out.</li>
+ *   <li>CSRF: every state-changing request must echo the {@code XSRF-TOKEN} cookie in {@code X-XSRF-TOKEN}.</li>
+ *   <li>Roles: VIEWER reads; MANAGER also creates, edits and deletes fleet records; ADMIN also manages
+ *       users and settings.</li>
+ *   <li>Static app files, {@code GET /api/health} and the CSRF endpoint are public; everything else is denied.</li>
  * </ul>
- * If no API credentials are configured, no user exists and protected endpoints always return 401.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(ApiSecurityProperties.class)
 public class SecurityConfig {
 
-    private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
-    private static final int MIN_RECOMMENDED_PASSWORD_LENGTH = 12;
+    /** Leaflet is served locally; map tiles come from OpenStreetMap. No inline scripts or styles. */
+    static final String CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; "
+            + "img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; font-src 'self'; "
+            + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, AppUserRepository users, LoginAttemptService attempts,
+            JsonResponses json) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.svg",
+                                "/css/**", "/js/**", "/vendor/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/health", "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/api/**").permitAll()
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers("/api/**").authenticated()
+                        .requestMatchers("/api/settings/**", "/api/users/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/**").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/account/password").authenticated()
+                        .requestMatchers("/api/**").hasAnyRole("ADMIN", "MANAGER")
                         .anyRequest().denyAll())
-                .httpBasic(Customizer.withDefaults())
+                .formLogin(form -> form
+                        .loginPage("/")
+                        .loginProcessingUrl("/api/auth/login")
+                        .successHandler((request, response, authentication) -> {
+                            String address = request.getRemoteAddr();
+                            attempts.recordSuccess(address, authentication.getName());
+                            var user = users.findByUsernameIgnoreCase(authentication.getName()).orElseThrow();
+                            request.getSession().setAttribute(SessionUserFilter.SESSION_VERSION_ATTRIBUTE,
+                                    user.getSessionVersion());
+                            json.write(response, HttpStatus.OK, CurrentUser.of(user));
+                        })
+                        .failureHandler((request, response, exception) -> {
+                            attempts.recordFailure(request.getRemoteAddr(), request.getParameter("username"));
+                            // Same message for unknown user, wrong password and disabled account.
+                            json.error(request, response, HttpStatus.UNAUTHORIZED, "Invalid username or password");
+                        })
+                        .permitAll())
+                .logout(logout -> logout
+                        .logoutUrl("/api/auth/logout")
+                        .logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT))
+                        .deleteCookies("JSESSIONID")
+                        .permitAll())
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((request, response, e) ->
+                                json.error(request, response, HttpStatus.UNAUTHORIZED, "Sign-in required"))
+                        .accessDeniedHandler((request, response, e) ->
+                                json.error(request, response, HttpStatus.FORBIDDEN,
+                                        "You do not have permission for this action")))
+                .csrf(csrf -> csrf.spa())
                 .cors(Customizer.withDefaults())
-                // Stateless API authenticated per request with a header, no cookies: CSRF does not apply.
-                .csrf(csrf -> csrf.disable())
-                .formLogin(form -> form.disable())
-                .logout(logout -> logout.disable())
-                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
+                .httpBasic(basic -> basic.disable())
+                .sessionManagement(sm -> sm.sessionFixation(fixation -> fixation.changeSessionId()))
+                .headers(headers -> headers
+                        .contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY))
+                        .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.SAME_ORIGIN))
+                        .frameOptions(frame -> frame.deny()))
+                .addFilterBefore(new LoginRateLimitFilter(attempts, json), UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(new SessionUserFilter(users), SecurityContextHolderAwareRequestFilter.class);
         return http.build();
     }
 
-    /** Cheap constant-time check: see {@link ApiSecretPasswordEncoder} for why BCrypt is not used. */
+    /** BCrypt for stored password hashes (checked only at sign-in, not on every request). */
     @Bean
     PasswordEncoder passwordEncoder() {
-        return new ApiSecretPasswordEncoder();
+        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 
-    @Bean
-    UserDetailsService userDetailsService(ApiSecurityProperties properties, PasswordEncoder encoder) {
-        ApiSecurityProperties.Security security = properties.security();
-        if (!security.isConfigured()) {
-            log.warn("FLEETPRO_API_USERNAME / FLEETPRO_API_PASSWORD are not set; "
-                    + "all protected API endpoints will reject requests.");
-            return new InMemoryUserDetailsManager();
-        }
-        if (security.password().length() < MIN_RECOMMENDED_PASSWORD_LENGTH) {
-            log.warn("FLEETPRO_API_PASSWORD is shorter than {} characters; use a longer secret.",
-                    MIN_RECOMMENDED_PASSWORD_LENGTH);
-        }
-        return new InMemoryUserDetailsManager(User.withUsername(security.username())
-                .password(encoder.encode(security.password()))
-                .roles("API")
-                .build());
-    }
-
+    /**
+     * Optional CORS for read-only calls from other origins. The app itself is same-origin and needs none;
+     * credentials (cookies) are never allowed cross-origin.
+     */
     @Bean
     CorsConfigurationSource corsConfigurationSource(ApiSecurityProperties properties) {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
@@ -89,7 +122,8 @@ public class SecurityConfig {
             CorsConfiguration cors = new CorsConfiguration();
             cors.setAllowedOrigins(origins);
             cors.setAllowedMethods(List.of("GET", "OPTIONS"));
-            cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+            cors.setAllowedHeaders(List.of("Content-Type"));
+            cors.setAllowCredentials(false);
             cors.setMaxAge(3600L);
             source.registerCorsConfiguration("/api/**", cors);
         }

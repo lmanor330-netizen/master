@@ -13,6 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
+import com.fleetpro.settings.TraccarSettingsService;
 import com.fleetpro.traccar.TraccarClient;
 
 /**
@@ -24,15 +25,14 @@ public class TraccarClientConfig {
 
     private static final Logger log = LoggerFactory.getLogger(TraccarClientConfig.class);
 
+    /** Uses the connection chosen by {@link TraccarSettingsService} (Settings page first, then environment). */
     @Bean
-    TraccarClient traccarClient(TraccarProperties properties) {
-        if (properties.isConfigured()) {
-            log.info("Traccar integration enabled: {}", properties);
-        } else {
-            log.warn("Traccar integration is NOT configured; set TRACCAR_URL, TRACCAR_EMAIL and "
-                    + "TRACCAR_PASSWORD. GPS endpoints will return 503 until then.");
+    TraccarClient traccarClient(TraccarProperties properties, TraccarSettingsService settings) {
+        if (!properties.isConfigured()) {
+            log.info("TRACCAR_* environment variables are not set; Traccar can be configured on the Settings page. "
+                    + "GPS endpoints return 503 until it is configured.");
         }
-        return new TraccarClient(configure(RestClient.builder(), properties).build(), properties);
+        return new TraccarClient(settings::connection);
     }
 
     /** Applies base URL, timeouts and credentials to a builder. Public so tests can reuse it. */

@@ -1,10 +1,15 @@
 package com.fleetpro.web;
 
 import java.time.Instant;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -12,8 +17,11 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import com.fleetpro.common.BadRequestException;
+import com.fleetpro.common.ConflictException;
+import com.fleetpro.common.NotFoundException;
 import com.fleetpro.traccar.TraccarException;
-import com.fleetpro.vehicle.VehicleNotFoundException;
+import com.fleetpro.gps.GpsDeviceNotFoundException;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -23,9 +31,46 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-    @ExceptionHandler(VehicleNotFoundException.class)
-    ResponseEntity<ApiError> notFound(VehicleNotFoundException e, HttpServletRequest request) {
+    @ExceptionHandler({GpsDeviceNotFoundException.class, NotFoundException.class})
+    ResponseEntity<ApiError> notFound(RuntimeException e, HttpServletRequest request) {
         return build(HttpStatus.NOT_FOUND, e.getMessage(), request);
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    ResponseEntity<ApiError> conflict(ConflictException e, HttpServletRequest request) {
+        return build(HttpStatus.CONFLICT, e.getMessage(), request);
+    }
+
+    @ExceptionHandler(BadRequestException.class)
+    ResponseEntity<ApiError> badRequestMessage(BadRequestException e, HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, e.getMessage(), request);
+    }
+
+    /** Field validation errors: field names and constraint messages only, never the rejected values. */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    ResponseEntity<ApiError> invalidBody(MethodArgumentNotValidException e, HttpServletRequest request) {
+        String message = e.getBindingResult().getFieldErrors().stream()
+                .map(f -> f.getField() + ": " + f.getDefaultMessage())
+                .sorted()
+                .collect(Collectors.joining("; "));
+        return build(HttpStatus.BAD_REQUEST, message.isEmpty() ? "Invalid request" : message, request);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ApiError> unreadable(HttpMessageNotReadableException e, HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, "Malformed request body or invalid value", request);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    ResponseEntity<ApiError> methodNotAllowed(HttpRequestMethodNotSupportedException e, HttpServletRequest request) {
+        return build(HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed", request);
+    }
+
+    /** Unique or foreign-key violations that slipped past service checks. Constraint details stay in the log. */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<ApiError> integrity(DataIntegrityViolationException e, HttpServletRequest request) {
+        log.info("Data integrity violation on {} {}", request.getMethod(), request.getRequestURI());
+        return build(HttpStatus.CONFLICT, "The change conflicts with existing records", request);
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
