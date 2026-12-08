@@ -199,7 +199,9 @@ class AuthSecurityIntegrationTest {
                 .andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
                 .andExpect(header().string("Content-Security-Policy", containsString("frame-ancestors 'none'")))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
-                .andExpect(header().string("X-Frame-Options", "DENY"));
+                .andExpect(header().string("X-Frame-Options", "DENY"))
+                // OpenStreetMap tiles are refused without a Referer; only the origin is sent cross-site.
+                .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"));
         mvc.perform(get("/js/app.js")).andExpect(status().isOk());
         mvc.perform(get("/vendor/leaflet/leaflet.js")).andExpect(status().isOk());
     }
