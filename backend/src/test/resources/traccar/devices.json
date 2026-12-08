@@ -1,0 +1,11 @@
+[
+  {"id": 1, "attributes": {}, "groupId": 0, "calendarId": 0, "name": "TN 01 AB 1234", "uniqueId": "860000000000001",
+   "status": "online", "lastUpdate": "2026-12-08T09:15:30.000+00:00", "positionId": 101, "phone": null,
+   "model": "Tata Ultra", "contact": null, "category": "truck", "disabled": false, "expirationTime": null},
+  {"id": 2, "attributes": {}, "groupId": 0, "calendarId": 0, "name": "TN 72 CD 5678", "uniqueId": "860000000000002",
+   "status": "online", "lastUpdate": "2026-12-08T09:14:00.000+00:00", "positionId": 102, "phone": null,
+   "model": null, "contact": null, "category": "truck", "disabled": false, "expirationTime": null},
+  {"id": 3, "attributes": {}, "groupId": 0, "calendarId": 0, "name": "TN 09 GH 3456", "uniqueId": "860000000000003",
+   "status": "offline", "lastUpdate": "2026-12-07T18:02:11.000+00:00", "positionId": 103, "phone": null,
+   "model": null, "contact": null, "category": "truck", "disabled": false, "expirationTime": null}
+]

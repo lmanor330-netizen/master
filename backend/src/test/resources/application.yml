@@ -1,0 +1,11 @@
+# Test defaults: no real Traccar server or credentials are ever used in tests.
+traccar:
+  url: ""
+  email: ""
+  password: ""
+fleetpro:
+  security:
+    username: ""
+    password: ""
+  cors:
+    allowed-origins: ""
