@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FleetPro - Fleet Management</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+    <link rel="stylesheet" href="css/app.css">
+    <script src="vendor/leaflet/leaflet.js" defer></script>
+    <script src="js/app.js" type="module"></script>
+</head>
+
+<body>
+
+    <!-- Shown until the session check finishes -->
+    <div id="boot" class="boot">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Loading FleetPro…</p>
+    </div>
+
+    <!-- Sign-in -->
+    <div id="login-view" class="login-view" hidden>
+        <form id="login-form" class="login-card" autocomplete="on" novalidate>
+            <div class="logo login-logo">🚛 FleetPro</div>
+            <h1>Sign in</h1>
+            <p class="muted">Fleet management for your team</p>
+            <label>Username
+                <input name="username" autocomplete="username" required autofocus>
+            </label>
+            <label>Password
+                <input name="password" type="password" autocomplete="current-password" required>
+            </label>
+            <div id="login-error" class="alert error" role="alert" hidden></div>
+            <button type="submit" class="btn primary block">Sign in</button>
+        </form>
+    </div>
+
+    <!-- Application -->
+    <div id="app-view" hidden>
+        <div class="sidebar" id="sidebar">
+            <div class="logo">🚛 FleetPro</div>
+            <button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="nav">☰ Menu</button>
+            <nav id="nav">
+                <a href="#/dashboard" data-route="dashboard">Dashboard</a>
+                <a href="#/live" data-route="live">Live Tracking</a>
+                <a href="#/vehicles" data-route="vehicles">Vehicles</a>
+                <a href="#/drivers" data-route="drivers">Drivers</a>
+                <a href="#/trips" data-route="trips">Trips</a>
+                <a href="#/fuel" data-route="fuel">Fuel Management</a>
+                <a href="#/expenses" data-route="expenses">Expenses</a>
+                <a href="#/maintenance" data-route="maintenance">Maintenance</a>
+                <a href="#/reports" data-route="reports">Reports</a>
+                <a href="#/settings" data-route="settings">Settings</a>
+            </nav>
+        </div>
+
+        <div class="main">
+            <div class="header">
+                <div>
+                    <h1 id="page-title">Fleet Overview</h1>
+                    <p id="page-subtitle">Monitor and manage your vehicles</p>
+                </div>
+                <div class="user-box">
+                    <span id="data-badge" class="data-badge" hidden></span>
+                    <span class="user-name"><strong id="user-name">Admin</strong> <small id="user-role" class="muted"></small></span>
+                    <button type="button" id="logout" class="btn small">Log out</button>
+                </div>
+            </div>
+
+            <div id="page" aria-live="polite"></div>
+
+            <p class="footer">FleetPro © 2026</p>
+        </div>
+    </div>
+
+    <!-- Shared modal for forms, details and confirmations -->
+    <dialog id="modal" class="modal">
+        <div class="modal-head">
+            <h2 id="modal-title"></h2>
+            <button type="button" class="icon-btn" id="modal-close" aria-label="Close">✕</button>
+        </div>
+        <div id="modal-body"></div>
+    </dialog>
+
+    <div id="toasts" class="toasts" aria-live="assertive"></div>
+
+</body>
+</html>

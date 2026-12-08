@@ -7,6 +7,33 @@ spring:
     enabled: false
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  # PostgreSQL. Set DATABASE_URL (postgresql://user:pass@host:5432/db, as Render provides) or
+  # SPRING_DATASOURCE_URL / SPRING_DATASOURCE_USERNAME / SPRING_DATASOURCE_PASSWORD.
+  datasource:
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:5}
+      minimum-idle: 1
+      connection-timeout: 10000   # ms
+      idle-timeout: 300000        # ms (5 min)
+      max-lifetime: 1500000       # ms (25 min)
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        # Loads lazy vehicle/driver references of a list page in a few batched queries (no N+1).
+        default_batch_fetch_size: 50
+  flyway:
+    enabled: true
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          # Revalidate app files on each load (cheap 304s) so new versions show up immediately.
+          no-cache: true
 
 server:
   # Render (and most PaaS hosts) set PORT; Tomcat listens on all interfaces (0.0.0.0).
@@ -15,6 +42,13 @@ server:
   # proxies (Tomcat RemoteIpValve defaults) so HTTPS is detected and HSTS is sent.
   forward-headers-strategy: native
   shutdown: graceful
+  servlet:
+    session:
+      timeout: ${FLEETPRO_SESSION_TIMEOUT:8h}
+      cookie:
+        http-only: true
+        same-site: lax
+        # Marked Secure automatically when the request arrived over HTTPS (Render).
   tomcat:
     # Small pool for a 512 MB / low-CPU instance; 80 trucks need far fewer concurrent requests.
     threads:
@@ -37,9 +71,14 @@ traccar:
   read-timeout: ${TRACCAR_READ_TIMEOUT:10s}
 
 fleetpro:
+  # Used once, to create the first administrator when no users exist (and for password recovery
+  # with FLEETPRO_RESET_ADMIN_PASSWORD=true).
   security:
     username: ${FLEETPRO_API_USERNAME:}
     password: ${FLEETPRO_API_PASSWORD:}
+    reset-admin-password: ${FLEETPRO_RESET_ADMIN_PASSWORD:false}
+  # Encrypts secrets saved from the Settings page (Traccar password). At least 32 characters.
+  encryption-key: ${FLEETPRO_ENCRYPTION_KEY:}
   cors:
     allowed-origins: ${FLEETPRO_CORS_ALLOWED_ORIGINS:}
 

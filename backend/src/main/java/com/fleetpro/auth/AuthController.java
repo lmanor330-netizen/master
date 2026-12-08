@@ -1,0 +1,58 @@
+package com.fleetpro.auth;
+
+import java.util.Map;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+
+/**
+ * Session endpoints. Sign-in ({@code POST /api/auth/login}) and sign-out ({@code POST /api/auth/logout})
+ * are handled by Spring Security; see {@code SecurityConfig}.
+ */
+@RestController
+public class AuthController {
+
+    private final UserService userService;
+
+    public AuthController(UserService userService) {
+        this.userService = userService;
+    }
+
+    /** Issues the CSRF cookie ({@code XSRF-TOKEN}); the browser echoes it in {@code X-XSRF-TOKEN}. */
+    @GetMapping("/api/auth/csrf")
+    public Map<String, String> csrf(CsrfToken token) {
+        token.getToken(); // forces the cookie to be written
+        return Map.of("headerName", token.getHeaderName());
+    }
+
+    @GetMapping("/api/auth/me")
+    public CurrentUser me(Authentication authentication) {
+        return CurrentUser.of(userService.require(authentication.getName()));
+    }
+
+    public record PasswordChange(@NotBlank String currentPassword, @NotBlank String newPassword) {
+    }
+
+    /** Changes the caller's password. Other sessions of this user end; this one stays signed in. */
+    @PostMapping("/api/account/password")
+    public ResponseEntity<Void> changePassword(@Valid @RequestBody PasswordChange body, Authentication authentication,
+            HttpServletRequest request) {
+        AppUser user = userService.changeOwnPassword(authentication.getName(), body.currentPassword(), body.newPassword());
+        HttpSession session = request.getSession(false);
+        if (session != null) {
+            session.setAttribute(SessionUserFilter.SESSION_VERSION_ATTRIBUTE, user.getSessionVersion());
+        }
+        request.changeSessionId();
+        return ResponseEntity.noContent().build();
+    }
+}

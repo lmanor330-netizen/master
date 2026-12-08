@@ -1,0 +1,25 @@
+# Test profile, layered on top of src/main/resources/application.yml (activated by Surefire):
+# an in-memory H2 database in PostgreSQL mode (a fresh one per Spring context), no real Traccar.
+spring:
+  datasource:
+    url: jdbc:h2:mem:fleetpro-${random.uuid};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+traccar:
+  url: ""
+  email: ""
+  password: ""
+fleetpro:
+  security:
+    username: ""
+    password: ""
+  encryption-key: "test-encryption-key-0123456789abcdef-0123456789"
+  cors:
+    allowed-origins: ""
+logging:
+  level:
+    org.hibernate.SQL: WARN

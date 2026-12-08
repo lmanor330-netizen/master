@@ -6,6 +6,7 @@ import java.net.http.HttpTimeoutException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -37,28 +38,41 @@ public class TraccarClient {
     private static final ParameterizedTypeReference<List<TraccarPosition>> POSITION_LIST =
             new ParameterizedTypeReference<>() { };
 
-    private final RestClient restClient;
-    private final TraccarProperties properties;
+    /** A configured HTTP client together with the settings it was built from. */
+    public record Connection(RestClient restClient, TraccarProperties properties) {
+        public Connection {
+            Objects.requireNonNull(restClient);
+            Objects.requireNonNull(properties);
+        }
+    }
 
+    private final Supplier<Connection> connection;
+
+    /** Fixed connection (tests, connection checks). */
     public TraccarClient(RestClient restClient, TraccarProperties properties) {
-        this.restClient = Objects.requireNonNull(restClient);
-        this.properties = Objects.requireNonNull(properties);
+        Connection fixed = new Connection(restClient, properties);
+        this.connection = () -> fixed;
+    }
+
+    /** Connection looked up on every call, so settings changed at runtime take effect immediately. */
+    public TraccarClient(Supplier<Connection> connection) {
+        this.connection = Objects.requireNonNull(connection);
     }
 
     public boolean isConfigured() {
-        return properties.isConfigured();
+        return connection.get().properties().isConfigured();
     }
 
     /** {@code GET /api/devices}: all devices visible to the configured Traccar user. */
     public List<TraccarDevice> getDevices() {
-        return execute("GET /api/devices", () ->
-                restClient.get().uri("/api/devices").retrieve().body(DEVICE_LIST));
+        return execute("GET /api/devices", rest ->
+                rest.get().uri("/api/devices").retrieve().body(DEVICE_LIST));
     }
 
     /** {@code GET /api/devices?id=}: a single device, if it exists and is visible. */
     public Optional<TraccarDevice> getDevice(long deviceId) {
-        List<TraccarDevice> devices = execute("GET /api/devices?id", () ->
-                restClient.get()
+        List<TraccarDevice> devices = execute("GET /api/devices?id", rest ->
+                rest.get()
                         .uri(uri -> uri.path("/api/devices").queryParam("id", deviceId).build())
                         .retrieve()
                         .body(DEVICE_LIST));
@@ -67,27 +81,28 @@ public class TraccarClient {
 
     /** {@code GET /api/positions}: the latest known position of every visible device. */
     public List<TraccarPosition> getLatestPositions() {
-        return execute("GET /api/positions", () ->
-                restClient.get().uri("/api/positions").retrieve().body(POSITION_LIST));
+        return execute("GET /api/positions", rest ->
+                rest.get().uri("/api/positions").retrieve().body(POSITION_LIST));
     }
 
     /** {@code GET /api/positions?id=}: a single position by its id. */
     public Optional<TraccarPosition> getPosition(long positionId) {
-        List<TraccarPosition> positions = execute("GET /api/positions?id", () ->
-                restClient.get()
+        List<TraccarPosition> positions = execute("GET /api/positions?id", rest ->
+                rest.get()
                         .uri(uri -> uri.path("/api/positions").queryParam("id", positionId).build())
                         .retrieve()
                         .body(POSITION_LIST));
         return positions.stream().filter(p -> p.id() == positionId).findFirst();
     }
 
-    private <T> List<T> execute(String operation, Supplier<List<T>> call) {
-        if (!properties.isConfigured()) {
+    private <T> List<T> execute(String operation, Function<RestClient, List<T>> call) {
+        Connection current = connection.get();
+        if (!current.properties().isConfigured()) {
             throw new TraccarException.NotConfigured();
         }
         long start = System.nanoTime();
         try {
-            List<T> result = call.get();
+            List<T> result = call.apply(current.restClient());
             log.debug("Traccar {} succeeded in {} ms ({} items)",
                     operation, elapsedMs(start), result == null ? 0 : result.size());
             return result == null ? List.of() : result;

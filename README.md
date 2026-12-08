@@ -1,211 +1,181 @@
 # FleetPro
 
-FleetPro is a fleet management system, sized initially for **80 trucks** and designed to grow.
-It has two parts:
+FleetPro is a fleet management application for a fleet of about **80 trucks**, designed to grow.
+It is one Spring Boot service (Java 21, PostgreSQL) that serves both the REST API and the web app:
 
-| Part | Location | Status |
-|------|----------|--------|
-| Dashboard (HTML/CSS/JS, Leaflet + OpenStreetMap) | `index.html` | Static demo data, unchanged |
-| REST API (Java 21, Spring Boot 4, Maven) | `backend/` | Phase 1: Traccar GPS integration |
+| Feature | Where |
+|---------|-------|
+| Dashboard: total / moving / parked / offline counts, drivers, trips, services due, monthly costs, live mini-map (auto-refresh 15 s) | `#/dashboard` |
+| Live tracking: Leaflet map + list with name, driver, speed, status, address and last update (refresh 15 s) | `#/live` |
+| Vehicles: add / edit / view / delete, link a Traccar GPS device, assign a driver, search and filters | `#/vehicles` |
+| Drivers: licence (number, class, expiry with expired / expiring-soon warnings), phone, email, address, status, vehicle assignment | `#/drivers` |
+| Trips: source, destination, times, odometer, distance (calculated), cargo, revenue, status workflow | `#/trips` |
+| Fuel: litres, cost, price/L, odometer, **mileage (km/L) calculated from the previous full fill-up** | `#/fuel` |
+| Expenses by category (toll, repair, insurance, permit, …) | `#/expenses` |
+| Maintenance: service history, scheduled services, **upcoming / overdue by date or km**, costs | `#/maintenance` |
+| Reports: utilization, trips, fuel & expenses per vehicle, any date range, **CSV export** | `#/reports` |
+| Settings: Traccar connection (encrypted, with connection test), currency, demo mode, users, own password | `#/settings` |
 
-> Phase 1 does **not** change the frontend. Wiring `index.html` to the API is planned for a later
-> phase, pending approval.
+The original visual design (`index.html` dashboard look: dark sidebar, white cards, status colours) is
+kept; the app is now served by the backend from `backend/src/main/resources/static/`. The root
+`index.html` is only a pointer page.
 
 ---
 
 ## Architecture
 
 ```
- ┌──────────────┐  HTTPS + Basic auth   ┌──────────────────────────────┐  HTTPS + Basic auth  ┌──────────────┐
- │  Dashboard   │ ────────────────────▶ │  FleetPro backend (Spring)   │ ───────────────────▶ │   Traccar    │
- │  index.html  │   /api/vehicles ...   │                              │  /api/devices        │  GPS server  │
- │  Leaflet/OSM │ ◀──────────────────── │  SecurityConfig  (auth/CORS) │  /api/positions      │              │
- └──────────────┘        JSON           │  VehicleController           │ ◀─────────────────── └──────────────┘
-                                        │  VehicleService  (mapping)   │        JSON
-                                        │  TraccarClient   (HTTP)      │
-                                        │  GlobalExceptionHandler      │
-                                        └──────────────────────────────┘
-                                                 (PostgreSQL: future)
+ Browser ──HTTPS (session cookie + CSRF token)──▶ FleetPro (Spring Boot, one Render web service)
+                                                    ├─ static/          web app (plain ES modules, Leaflet 1.9.4 vendored)
+                                                    ├─ auth/            sign-in, users, roles, lockout
+                                                    ├─ fleet/*          vehicles, drivers, trips, fuel, expenses, maintenance
+                                                    ├─ gps/             live snapshot = vehicles ⨝ Traccar devices (10 s cache)
+                                                    ├─ report/          reports + CSV
+                                                    ├─ settings/        Traccar settings (AES-GCM encrypted password)
+                                                    │        │
+                                                    ▼        └──HTTPS + Basic auth──▶ Traccar /api/devices, /api/positions
+                                                 PostgreSQL (Flyway migrations in db/migration)
 ```
 
-### Backend layout (`backend/src/main/java/com/fleetpro`)
+- **No separate frontend host and no CORS**: the browser only talks to FleetPro, and the Traccar
+  credentials never reach the browser.
+- **GPS data source** is shown on every map page: `LIVE GPS · Traccar` (green), `DEMO DATA – not real GPS`
+  (amber, only when demo mode is switched on in Settings and Traccar is not configured), or
+  `GPS unavailable` (red). Demo vehicles are also flagged `"demo": true` in the API.
+- **Vehicle status**: `MOVING` / `PARKED` from Traccar's `motion` attribute (or speed ≥ 5 km/h),
+  `OFFLINE` when the device is offline or disabled, `UNKNOWN` without a position, `NO_GPS` for
+  vehicles without a linked device. Traccar devices not yet registered as vehicles are still shown.
+- **Time**: stored in UTC; the server's business time zone (for "today", "this month" and reports) is
+  `FLEETPRO_TIME_ZONE` (default `Asia/Kolkata`). The browser shows times in the user's local zone.
 
-| Package / class | Responsibility |
-|-----------------|----------------|
-| `FleetProApplication` | Spring Boot entry point |
-| `config.TraccarProperties` | Binds and validates `TRACCAR_*` settings; `toString()` masks secrets |
-| `config.TraccarClientConfig` | Builds the JDK `HttpClient`-backed `RestClient` with timeouts and Basic auth |
-| `config.ApiSecurityProperties` / `config.SecurityConfig` | API credentials, stateless HTTP Basic auth, CORS |
-| `config.ApiSecretPasswordEncoder` | Cheap, constant-time check of the API secret on each request (see Security notes) |
-| `traccar.TraccarClient` | Calls Traccar `GET /api/devices` and `GET /api/positions`; maps failures to `TraccarException` |
-| `traccar.dto.*` | Traccar `Device` / `Position` models (unknown fields ignored) |
-| `vehicle.VehicleService` | Joins devices with latest positions, converts knots → km/h, derives status |
-| `vehicle.VehicleController` | Authenticated vehicle and position endpoints |
-| `health.HealthController` | Public liveness endpoint |
-| `web.GlobalExceptionHandler` | Consistent JSON errors that never expose internals |
+### Roles
 
-### Vehicle status rules
+| Role | Can |
+|------|-----|
+| `VIEWER` | See all fleet data, live tracking and reports; change own password |
+| `MANAGER` | Viewer + create, edit and delete fleet records |
+| `ADMIN` | Manager + Traccar settings, general settings and user administration |
 
-The dashboard's Moving / Parked / Offline cards map to `status`:
+---
 
-1. `OFFLINE`: the device is disabled, or Traccar reports it as not `online`.
-2. `UNKNOWN`: online but no position has been reported yet.
-3. `MOVING` / `PARKED`: uses Traccar's `motion` attribute when present, otherwise speed ≥ 5 km/h.
+## Security
+
+- **Sign-in**: username + password (BCrypt) → `HttpOnly`, `SameSite=Lax` session cookie, marked `Secure`
+  behind Render's HTTPS. Sessions expire after `FLEETPRO_SESSION_TIMEOUT` (default 8 h). HTTP Basic is disabled.
+- **CSRF**: every state-changing request needs the `X-XSRF-TOKEN` header matching the `XSRF-TOKEN` cookie.
+- **Brute force**: 5 failed attempts per account+IP or 20 per IP → locked for 15 minutes (HTTP 429).
+  Wrong password, unknown user and disabled user get the same answer.
+- **Sessions follow the user record**: disabling a user, changing their role or resetting their
+  password ends their open sessions on the next request.
+- **Traccar password**: entered only in Settings (admin), stored encrypted with AES-256-GCM using
+  `FLEETPRO_ENCRYPTION_KEY`, never returned by the API (only `passwordSet: true`). Changing the
+  Traccar URL requires re-entering the password, so a saved password can never be sent to another server.
+- **Headers**: strict Content-Security-Policy (`script-src 'self'`, no inline scripts or styles,
+  map tiles only from `tile.openstreetmap.org`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, HSTS on HTTPS.
+- **Errors** never include stack traces, SQL, credentials or upstream response bodies.
+- **CSV exports** neutralise spreadsheet formulas (`=`, `+`, `-`, `@` prefixes).
+- No credentials are in the repository; `.env` files are git- and docker-ignored.
 
 ---
 
 ## API
 
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| GET | `/api/health` | Public | Liveness plus whether Traccar is configured (Traccar is not called) |
-| GET | `/api/vehicles` | Required | All vehicles with derived status and latest position |
-| GET | `/api/vehicles/{id}` | Required | One vehicle (404 if unknown) |
-| GET | `/api/vehicles/{id}/position` | Required | Latest position of one vehicle (204 if none yet) |
-| GET | `/api/positions` | Required | Latest position of every vehicle |
+All endpoints except `/api/health` and `/api/auth/csrf` require a signed-in session. List endpoints
+take `q`, filters, `page` and `size` (≤ 200) and return `{items, page, size, total}`.
 
-All other paths are denied. Authentication is **HTTP Basic** with the credentials from
-`FLEETPRO_API_USERNAME` / `FLEETPRO_API_PASSWORD`. If those are not set, every protected endpoint
-returns 401, so GPS data is never exposed by accident.
+| Path | Methods | Notes |
+|------|---------|-------|
+| `/api/auth/login` | POST (form) | `username`, `password`; returns the current user |
+| `/api/auth/logout` | POST | 204 |
+| `/api/auth/me`, `/api/auth/csrf` | GET | Current user / CSRF cookie |
+| `/api/account/password` | POST | Change own password (needs the current one) |
+| `/api/dashboard/summary`, `/api/config` | GET | Dashboard figures; currency, time zone, demo mode |
+| `/api/live` | GET | Live snapshot: `source`, `counts`, `vehicles[]` |
+| `/api/vehicles`, `/api/drivers`, `/api/trips`, `/api/fuel`, `/api/expenses`, `/api/maintenance` | GET, POST; `/{id}` GET, PUT, DELETE | CRUD |
+| `/api/vehicles/options`, `/api/drivers/options` | GET | Lightweight lists for dropdowns |
+| `/api/maintenance/upcoming?days=30` | GET | Due and overdue services |
+| `/api/reports/{utilization,trips,fuel-expenses}[.csv]?from=&to=` | GET | JSON or CSV (max 366 days) |
+| `/api/gps/devices`, `/api/gps/devices/{id}`, `/api/gps/devices/{id}/position`, `/api/gps/positions` | GET | Raw Traccar data (moved from `/api/vehicles`) |
+| `/api/settings/traccar` | GET, PUT, DELETE (admin) | Never returns the password |
+| `/api/settings/traccar/test` | POST (admin) | Tests the given or saved settings |
+| `/api/settings/general` | GET, PUT (admin) | Currency, demo mode |
+| `/api/users`, `/api/users/{id}` | GET, POST, PUT, DELETE (admin) | Cannot delete/disable yourself or the last admin |
+| `/api/health` | GET (public) | Liveness for Render |
 
-Example `GET /api/vehicles` item:
-
-```json
-{
-  "id": 1,
-  "name": "TN 01 AB 1234",
-  "uniqueId": "860000000000001",
-  "category": "truck",
-  "model": "Tata Ultra",
-  "disabled": false,
-  "connection": "online",
-  "status": "MOVING",
-  "lastUpdate": "2026-12-08T09:15:30Z",
-  "position": {
-    "vehicleId": 1, "latitude": 13.0827, "longitude": 80.2707, "speedKmh": 65.0,
-    "course": 182.0, "altitude": 6.0, "address": "Chennai, Tamil Nadu", "valid": true,
-    "fixTime": "2026-12-08T09:15:30Z", "serverTime": "2026-12-08T09:15:31Z"
-  }
-}
-```
-
-### Errors
-
-Errors share one JSON shape: `{timestamp, status, error, message, path}`. Messages are generic and
-never include credentials, Traccar URLs, upstream response bodies or stack traces.
-
-| Situation | HTTP status |
-|-----------|-------------|
-| Missing or wrong API credentials | 401 |
-| Invalid id (non-numeric or ≤ 0) | 400 |
-| Unknown vehicle | 404 |
-| Traccar not configured | 503 |
-| Traccar timed out | 504 |
-| Traccar unreachable, rejected our credentials, or returned an error or invalid JSON | 502 |
-| Anything unexpected | 500 (details only in server log) |
+Errors share one JSON shape: `{timestamp, status, error, message, path}` (plus `fields` for validation
+errors). Deleting a vehicle or driver that has history returns 409; mark it inactive instead.
 
 ---
 
 ## Configuration
 
-All configuration comes from **environment variables**. No credentials are stored in the
-repository. `backend/.env.example` lists every variable with placeholder values.
-
 | Variable | Required | Default | Purpose |
 |----------|----------|---------|---------|
-| `TRACCAR_URL` | yes* | — | Traccar base URL, e.g. `https://gps.example.com` (http/https only, no credentials in the URL) |
-| `TRACCAR_EMAIL` | yes* | — | Traccar user email (use a dedicated read-only user) |
-| `TRACCAR_PASSWORD` | yes* | — | Traccar user password |
-| `TRACCAR_CONNECT_TIMEOUT` | no | `5s` | TCP connect timeout |
-| `TRACCAR_READ_TIMEOUT` | no | `10s` | Response timeout |
-| `FLEETPRO_API_USERNAME` | yes | — | Username API clients must send |
-| `FLEETPRO_API_PASSWORD` | yes | — | Password API clients must send (≥ 12 characters recommended) |
-| `FLEETPRO_CORS_ALLOWED_ORIGINS` | no | none | Comma-separated origins allowed to call the API from a browser |
-| `PORT` | no | `8080` | HTTP port. Render sets it automatically (`10000`); do not set it yourself |
-| `SERVER_TOMCAT_THREADS_MAX` | no | `20` | Maximum request threads (kept small for 512 MB instances) |
-| `JAVA_OPTS` | no | see `backend/Dockerfile` | JVM options for the Docker image; the default is tuned for 512 MB |
+| `DATABASE_URL` | **yes** | — | `postgresql://user:pass@host:5432/db` (Render's Internal Database URL). `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` also work |
+| `FLEETPRO_API_USERNAME` | **yes (first start)** | — | Username of the first administrator, created only when there are no users |
+| `FLEETPRO_API_PASSWORD` | **yes (first start)** | — | That administrator's initial password (≥ 10 characters) |
+| `FLEETPRO_ENCRYPTION_KEY` | **yes** to save Traccar settings in the UI | — | ≥ 32 random characters; keep it stable |
+| `FLEETPRO_RESET_ADMIN_PASSWORD` | no | — | Recovery: resets (and re-enables) the `FLEETPRO_API_USERNAME` admin at startup. Remove after use |
+| `FLEETPRO_TIME_ZONE` | no | `Asia/Kolkata` | Business time zone for "today", "this month" and reports |
+| `FLEETPRO_SESSION_TIMEOUT` | no | `8h` | Idle session timeout |
+| `DB_POOL_SIZE` | no | `5` | Database connections |
+| `TRACCAR_URL`, `TRACCAR_EMAIL`, `TRACCAR_PASSWORD` | no | — | Fallback Traccar connection, used only when none is saved in Settings |
+| `TRACCAR_CONNECT_TIMEOUT` / `TRACCAR_READ_TIMEOUT` | no | `5s` / `10s` | Traccar timeouts |
+| `PORT` | no | `8080` | Set by Render automatically; do not set it yourself |
+| `SERVER_TOMCAT_THREADS_MAX`, `JAVA_OPTS` | no | `20`, see Dockerfile | Tuning for 512 MB instances |
 
-\* Without the Traccar settings the app still starts: `/api/health` reports
-`"traccarConfigured": false` and GPS endpoints return 503.
-
-### Security notes
-
-- Never commit `.env` files; `backend/.gitignore` excludes them.
-- Logs record endpoint, HTTP status, duration and exception type only, never credentials,
-  headers or response bodies. `TraccarProperties` and `ApiSecurityProperties` mask secrets in `toString()`.
-- HTTP Basic sends credentials with every request, so serve the API over **HTTPS** in any
-  non-local environment (for example behind a TLS-terminating reverse proxy).
-- Give the Traccar account the least access it needs (a read-only user limited to fleet devices).
-- The API secret is checked with a salted SHA-256 digest and a constant-time comparison
-  (`ApiSecretPasswordEncoder`), not BCrypt. HTTP Basic checks the password on every request; on a
-  0.1-CPU instance BCrypt would slow every call and let anyone exhaust the CPU by sending random
-  passwords. The secret exists only in process memory (no stored hash to leak), so use a **long random
-  value** (for example `openssl rand -base64 32`).
-- Behind Render's TLS proxy the app trusts `X-Forwarded-Proto` only from private-network proxies
-  (`server.forward-headers-strategy: native`), so it knows requests arrived over HTTPS and sends
-  `Strict-Transport-Security`.
-- The Docker image runs as a non-root user, contains no credentials, and `.dockerignore` keeps
-  `.env` files and keys out of the build context.
+`backend/.env.example` lists them with placeholder values.
 
 ---
 
 ## Running locally
 
-Prerequisites: **Java 21** and **Maven 3.9+**.
+Prerequisites: **Java 21**, **Maven 3.9+** and a PostgreSQL database (or Docker).
+
+```bash
+docker run -d --name fleetpro-db -e POSTGRES_USER=fleetpro -e POSTGRES_PASSWORD=change-me -e POSTGRES_DB=fleetpro -p 5432:5432 postgres:17-alpine
+```
 
 ```bash
 cd backend
 ```
 
-Build and run all tests:
+```bash
+cp .env.example .env
+```
+
+Edit `.env`, then:
+
+```bash
+set -a; source .env; set +a; mvn spring-boot:run
+```
+
+Open <http://localhost:8080/> and sign in with `FLEETPRO_API_USERNAME` / `FLEETPRO_API_PASSWORD`.
+Without a Traccar server you can switch on **Settings → General → Demo mode** to see simulated
+(clearly labelled) positions.
+
+Run all tests (an in-memory H2 database in PostgreSQL mode and a local fake Traccar server are used,
+so nothing external is needed):
 
 ```bash
 mvn clean verify
 ```
 
-Run the API (replace the placeholder values; or `cp .env.example .env`, edit it, then `set -a; source .env; set +a`):
-
-```bash
-export TRACCAR_URL=https://your-traccar-host
-export TRACCAR_EMAIL=api-user@example.com
-export TRACCAR_PASSWORD='your-traccar-password'
-export FLEETPRO_API_USERNAME=fleetpro-admin
-export FLEETPRO_API_PASSWORD='a-long-random-secret'
-mvn spring-boot:run
-```
-
-Or run the packaged jar:
-
-```bash
-java -jar target/fleetpro-backend-0.1.0-SNAPSHOT.jar
-```
-
-Try it:
-
-```bash
-curl http://localhost:8080/api/health
-```
-
-```bash
-curl -u "$FLEETPRO_API_USERNAME:$FLEETPRO_API_PASSWORD" http://localhost:8080/api/vehicles
-```
-
-```bash
-curl -u "$FLEETPRO_API_USERNAME:$FLEETPRO_API_PASSWORD" http://localhost:8080/api/positions
-```
-
-The dashboard is still a static file: open `index.html` in a browser as before.
-
 ---
 
 ## Deploying to Render (Docker)
 
-The backend ships with `backend/Dockerfile` (multi-stage: Maven + JDK 21 build, JRE 21 Alpine
-runtime) and `backend/.dockerignore`. The earlier deploy error
-`failed to read dockerfile: open Dockerfile: no such file or directory` happened because the
-repository had no Dockerfile.
+The service is deployed exactly as before (`backend/Dockerfile`, Root Directory `backend`); it now
+additionally needs a PostgreSQL database.
 
-Create a **Web Service** from this repository with these exact values:
+### 1. PostgreSQL
+
+Create a Render **PostgreSQL** database in the same region as the web service. Copy its
+**Internal Database URL** into the web service's `DATABASE_URL`. Flyway creates the tables on first
+start. Note: Render's free PostgreSQL plan expires after a limited period (30 days at the time of
+writing; check Render's current terms) and a paid plan, or another PostgreSQL provider, is needed to keep data.
+
+### 2. Web service
 
 | Render setting | Value |
 |----------------|-------|
@@ -221,21 +191,23 @@ Create a **Web Service** from this repository with these exact values:
 | Auto-Deploy | Your choice; `Off` means you deploy each commit manually |
 
 If you prefer to leave **Root Directory empty**, use Dockerfile Path `./backend/Dockerfile` and
-Docker Build Context Directory `./backend` instead. Both setups build the same image.
+Docker Build Context Directory `./backend` instead.
 
 **Environment variables** (Render → service → Environment). Enter real values only in Render, never in the repository:
 
 | Key | Value |
 |-----|-------|
-| `TRACCAR_URL` | Your Traccar base URL, e.g. `https://gps.example.com` |
-| `TRACCAR_EMAIL` | Email of a dedicated read-only Traccar user |
-| `TRACCAR_PASSWORD` | That user's password |
-| `FLEETPRO_API_USERNAME` | Username for API clients, e.g. `fleetpro-admin` |
-| `FLEETPRO_API_PASSWORD` | Long random secret (≥ 12 characters; e.g. `openssl rand -base64 32`) |
-| `FLEETPRO_CORS_ALLOWED_ORIGINS` | Origin(s) of the dashboard, e.g. `https://your-dashboard.example.com` (optional) |
+| `DATABASE_URL` | Internal Database URL of the Render PostgreSQL database |
+| `FLEETPRO_API_USERNAME` | First admin username, e.g. `fleetpro-admin` |
+| `FLEETPRO_API_PASSWORD` | Strong initial password (e.g. `openssl rand -base64 24`); change it after the first sign-in |
+| `FLEETPRO_ENCRYPTION_KEY` | 32+ random characters (e.g. `openssl rand -base64 48`); keep it, do not rotate casually |
+| `FLEETPRO_TIME_ZONE` | Optional, e.g. `Asia/Kolkata` |
+
+Traccar is then configured in the app under **Settings → Traccar** (recommended), or with the
+`TRACCAR_URL` / `TRACCAR_EMAIL` / `TRACCAR_PASSWORD` variables. The earlier variable
+`FLEETPRO_CORS_ALLOWED_ORIGINS` is no longer needed.
 
 Do **not** set `PORT`; Render injects it and the app reads it (`server.port: ${PORT:8080}`).
-`JAVA_OPTS` and `SERVER_TOMCAT_THREADS_MAX` are optional overrides.
 
 ### Free instance (512 MB) tuning
 
@@ -243,7 +215,8 @@ Do **not** set `PORT`; Render injects it and the app reads it (`server.port: ${P
   code cache 48 MB, 512 KB thread stacks, and exit on `OutOfMemoryError` so Render restarts the
   instance. Override with `JAVA_OPTS`.
 - Tomcat: at most 20 request threads; JMX disabled; graceful shutdown (20 s).
-- Measured locally with `docker run --memory 512m --cpus 0.1`: ready in ~50 s, ~135 MB memory in use when idle.
+- Measured locally with `docker run --memory 512m` against PostgreSQL 17: ~256 MB in use after a full
+  walkthrough of every page; earlier measurement with `--cpus 0.1`: ready in ~50 s.
 - Free instances sleep after about 15 minutes without traffic; the first request after that waits for
   a cold start (about a minute).
 
@@ -253,9 +226,7 @@ After deploying, check:
 curl https://<your-service>.onrender.com/api/health
 ```
 
-```bash
-curl -u "$FLEETPRO_API_USERNAME:$FLEETPRO_API_PASSWORD" https://<your-service>.onrender.com/api/vehicles
-```
+Then open `https://<your-service>.onrender.com/` and sign in.
 
 ### Building the image locally
 
@@ -277,24 +248,28 @@ The image build skips tests to keep Render builds short; run `mvn clean verify` 
 
 ## Tests
 
-`mvn clean verify` runs 53 tests. None of them contact a real Traccar server.
+`mvn clean verify` runs 96 tests. None of them contact a real Traccar server or database.
 
 | Test | Covers |
 |------|--------|
-| `TraccarClientTest` | Mocked Traccar responses (`MockRestServiceServer`): parsing, Basic auth header, 401/403/500, malformed JSON, timeouts, connection errors, no secrets in logs or messages |
-| `TraccarClientTimeoutTest` | The real JDK HTTP client against a local fake server: read timeout fires, closed port maps to unavailable |
-| `TraccarPropertiesTest` | URL validation, credential masking, defaults |
-| `ApiSecretPasswordEncoderTest` | Secret matching, salting, malformed values never match |
-| `RenderPortConfigTest` | Production config reads `PORT` (default 8080) and honours proxy headers |
-| `VehicleServiceTest` | Device/position join, status rules, knots → km/h |
-| `VehicleControllerTest` | Endpoints, authentication, CORS, error-to-status mapping |
-| `FleetProApplicationTests` | Full app starts without Traccar config and returns 503 safely |
+| `AuthSecurityIntegrationTest` | Bootstrap admin, identical login failures, CSRF, lockout (429), logout, roles, session revocation, user admin rules, password change, security headers, Basic auth refused |
+| `BrowserFlowHttpTest` | Real HTTP: cookie flags (`HttpOnly`, `SameSite`), `XSRF-TOKEN` cookie → `X-XSRF-TOKEN` header flow |
+| `FleetIntegrationTest` | CRUD, validation, search/filters, driver assignment, trip distance and odometer, fuel mileage, maintenance due, reports and CSV, dashboard |
+| `TraccarSettingsIntegrationTest` | Connection test, encrypted storage, password never returned or sent to another URL, live merge of vehicles and devices, demo labelling, Traccar outage |
+| `GpsControllerTest`, `GpsServiceTest` | Raw GPS endpoints, status rules, knots → km/h |
+| `TraccarClientTest`, `TraccarClientTimeoutTest`, `TraccarPropertiesTest` | Traccar HTTP client, errors, timeouts, secret masking |
+| `SecretCipherTest`, `CsvTest`, `LoginAttemptServiceTest`, `DemoGpsGeneratorTest` | Encryption, CSV formula escaping, lockout rules, demo data |
+| `DatabaseUrlEnvironmentPostProcessorTest`, `RenderPortConfigTest`, `FleetProApplicationTests` | Render `DATABASE_URL` and `PORT`, startup |
+
+The Docker image was also checked end to end: run with `--memory 512m` against PostgreSQL 17 using a
+Render-style `DATABASE_URL` and a local fake Traccar server, and driven in Chromium through sign-in,
+every menu page, all create/edit flows, the live map, reports with CSV download, the mobile menu and
+sign-out, with no Content-Security-Policy violations or script errors.
 
 ---
 
 ## Roadmap
 
-- Phase 2: connect `index.html` to the API (live map markers, status cards, vehicle table). Needs approval.
-- PostgreSQL for drivers, trips, fuel, expenses and maintenance.
-- Token-based auth (for example OAuth2/OIDC) and roles, replacing the single Basic-auth user.
-- Short-lived caching of Traccar responses, or Traccar WebSocket push, as the fleet grows beyond 80 vehicles.
+- Traccar WebSocket push instead of 15-second polling as the fleet grows.
+- Geofences and alerts (overspeed, idle time) from Traccar events.
+- Document uploads (insurance, permits) and reminders by email.
