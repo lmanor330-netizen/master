@@ -1,0 +1,17 @@
+[
+  {"id": 101, "attributes": {"motion": true, "ignition": true, "odometer": 120345.0}, "deviceId": 1,
+   "protocol": "teltonika", "serverTime": "2026-12-08T09:15:31.000+00:00", "deviceTime": "2026-12-08T09:15:30.000+00:00",
+   "fixTime": "2026-12-08T09:15:30.000+00:00", "outdated": false, "valid": true,
+   "latitude": 13.0827, "longitude": 80.2707, "altitude": 6.0, "speed": 35.1, "course": 182.0,
+   "address": "Chennai, Tamil Nadu", "accuracy": 0.0, "network": null, "geofenceIds": null},
+  {"id": 102, "attributes": {"motion": false, "ignition": false}, "deviceId": 2,
+   "protocol": "teltonika", "serverTime": "2026-12-08T09:14:01.000+00:00", "deviceTime": "2026-12-08T09:14:00.000+00:00",
+   "fixTime": "2026-12-08T09:14:00.000+00:00", "outdated": false, "valid": true,
+   "latitude": 8.7139, "longitude": 77.7567, "altitude": 47.0, "speed": 0.0, "course": 0.0,
+   "address": null, "accuracy": 0.0, "network": null, "geofenceIds": null},
+  {"id": 103, "attributes": {}, "deviceId": 3,
+   "protocol": "teltonika", "serverTime": "2026-12-07T18:02:12.000+00:00", "deviceTime": "2026-12-07T18:02:11.000+00:00",
+   "fixTime": "2026-12-07T18:02:11.000+00:00", "outdated": false, "valid": true,
+   "latitude": 9.9252, "longitude": 78.1198, "altitude": 134.0, "speed": 0.0, "course": 0.0,
+   "address": "Madurai", "accuracy": 0.0, "network": null, "geofenceIds": null}
+]

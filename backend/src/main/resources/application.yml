@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: fleetpro-backend
+  main:
+    banner-mode: off
+
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+    include-exception: false
+
+# All secrets come from environment variables. Never put real values here.
+traccar:
+  url: ${TRACCAR_URL:}
+  email: ${TRACCAR_EMAIL:}
+  password: ${TRACCAR_PASSWORD:}
+  connect-timeout: ${TRACCAR_CONNECT_TIMEOUT:5s}
+  read-timeout: ${TRACCAR_READ_TIMEOUT:10s}
+
+fleetpro:
+  security:
+    username: ${FLEETPRO_API_USERNAME:}
+    password: ${FLEETPRO_API_PASSWORD:}
+  cors:
+    allowed-origins: ${FLEETPRO_CORS_ALLOWED_ORIGINS:}
+
+logging:
+  level:
+    root: INFO
+    com.fleetpro: INFO
