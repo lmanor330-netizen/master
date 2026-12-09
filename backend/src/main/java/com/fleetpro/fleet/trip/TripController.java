@@ -35,8 +35,9 @@ public class TripController {
             @RequestParam(required = false) TripStatus status, @RequestParam(required = false) Long vehicleId,
             @RequestParam(required = false) Long driverId, @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to,
-            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
-        return service.list(q, status, vehicleId, driverId, from, to, page, size);
+            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) String sort) {
+        return service.list(q, status, vehicleId, driverId, from, to, page, size, sort);
     }
 
     @GetMapping("/{id}")

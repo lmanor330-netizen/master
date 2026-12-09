@@ -34,8 +34,9 @@ public class FuelController {
     public PageResponse<FuelResponse> list(@RequestParam(required = false) String q,
             @RequestParam(required = false) Long vehicleId, @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to,
-            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
-        return service.list(q, vehicleId, from, to, page, size);
+            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) String sort) {
+        return service.list(q, vehicleId, from, to, page, size, sort);
     }
 
     @GetMapping("/{id}")

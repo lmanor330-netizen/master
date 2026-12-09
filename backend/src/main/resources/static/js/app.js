@@ -1,6 +1,8 @@
 // FleetPro single-page app: session check, sign-in / sign-out and hash routing.
 import { api, onUnauthorized } from './api.js';
-import { $, $$, closeModal, errorHtml, initModal, label, loadingHtml, state, toast } from './ui.js';
+import { APP } from './config.js';
+import { applyBranding, brandHtml, initShell, pageMeta, setActiveRoute, stopStatusPolling } from './shell.js';
+import { $, alertHtml, closeDrawer, closeModal, errorHtml, esc, icon, initDialogs, loadingHtml, state, toast } from './ui.js';
 import * as dashboard from './pages/dashboard.js';
 import * as live from './pages/live.js';
 import * as vehicles from './pages/vehicles.js';
@@ -12,31 +14,22 @@ import * as maintenance from './pages/maintenance.js';
 import * as reports from './pages/reports.js';
 import * as settings from './pages/settings.js';
 
+/** Route name → page module (each exports render(container, ctx) returning an optional cleanup function). */
 const ROUTES = { dashboard, live, vehicles, drivers, trips, fuel, expenses, maintenance, reports, settings };
 
 let cleanup = null;
 let renderToken = 0;
+let firstRoute = true;
 
 async function refreshConfig() {
-    state.config = await api('/api/config');
+    state.config = { ...state.config, ...(await api('/api/config')) };
+    applyBranding();
 }
 
 function showView(name) {
     $('#boot').hidden = true;
     $('#login-view').hidden = name !== 'login';
     $('#app-view').hidden = name !== 'app';
-}
-
-function showLogin(message) {
-    stopPage();
-    closeModal();
-    state.user = null;
-    showView('login');
-    const error = $('#login-error');
-    error.textContent = message || '';
-    error.hidden = !message;
-    $('#login-form').password.value = '';
-    $('#login-form').username.focus();
 }
 
 function stopPage() {
@@ -50,28 +43,33 @@ function stopPage() {
     cleanup = null;
 }
 
+function parseHash() {
+    const raw = window.location.hash.replace(/^#\/?/, '');
+    const [name, query = ''] = raw.split('?');
+    return { name: name || APP.defaultRoute, params: new URLSearchParams(query) };
+}
+
 async function route() {
     if (!state.user) return;
-    const name = (window.location.hash.replace(/^#\/?/, '') || 'dashboard').split('?')[0];
+    const { name, params } = parseHash();
     const page = ROUTES[name];
-    if (!page) {
-        window.location.hash = '#/dashboard';
+    if (!page || !pageMeta(name)) {
+        window.location.hash = `#/${APP.defaultRoute}`;
         return;
     }
     stopPage();
     closeModal();
+    closeDrawer();
     const token = ++renderToken;
-    $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === name));
-    $('#sidebar').classList.remove('open');
-    $('#menu-toggle').setAttribute('aria-expanded', 'false');
-    const [title, subtitle] = page.title;
-    $('#page-title').textContent = title;
-    $('#page-subtitle').textContent = subtitle;
-    document.title = `${title} - FleetPro`;
+    const meta = setActiveRoute(name);
     const container = $('#page');
+    container.dataset.route = name;
     container.innerHTML = loadingHtml();
+    window.scrollTo(0, 0);
+    if (!firstRoute) $('#page-title').focus({ preventScroll: true });
+    firstRoute = false;
     try {
-        const result = await page.render(container, { refreshConfig });
+        const result = await page.render(container, { refreshConfig, params, meta });
         if (token !== renderToken) {
             if (typeof result === 'function') result(); // navigated away while loading
             return;
@@ -79,7 +77,7 @@ async function route() {
         cleanup = result;
     } catch (err) {
         if (token === renderToken) {
-            container.innerHTML = `<div class="panel">${errorHtml(err.message)}</div>`;
+            container.innerHTML = `<section class="card">${errorHtml(err.message)}</section>`;
             $('[data-retry]', container)?.addEventListener('click', route);
         }
     }
@@ -92,38 +90,67 @@ async function enterApp(user) {
     } catch {
         // keep defaults; pages show their own errors
     }
-    $('#user-name').textContent = user.fullName || user.username;
-    $('#user-role').textContent = label(user.role);
+    initShell({ onLogout: logout });
     showView('app');
-    if (!window.location.hash) window.location.hash = '#/dashboard';
+    if (!window.location.hash || window.location.hash === '#') window.location.hash = `#/${APP.defaultRoute}`;
+    firstRoute = true;
     route();
+}
+
+// ---- Sign-in ---------------------------------------------------------------------------------
+
+function loginMessage(message, tone = 'error') {
+    const box = $('#login-message');
+    box.innerHTML = message ? alertHtml(tone, esc(message)) : '';
+}
+
+function setFieldError(input, message) {
+    const err = $(`#${input.name}-error`);
+    input.setAttribute('aria-invalid', message ? 'true' : 'false');
+    err.textContent = message || '';
+    err.hidden = !message;
+}
+
+function showLogin(message, tone = 'error') {
+    stopPage();
+    stopStatusPolling();
+    closeModal();
+    closeDrawer();
+    state.user = null;
+    showView('login');
+    loginMessage(message, tone);
+    const form = $('#login-form');
+    form.password.value = '';
+    form.username.focus();
 }
 
 async function login(e) {
     e.preventDefault();
     const form = e.target;
-    const error = $('#login-error');
-    error.hidden = true;
+    loginMessage('');
     const username = form.username.value.trim();
     const password = form.password.value;
+    setFieldError(form.username, username ? '' : 'Enter your username.');
+    setFieldError(form.password, password ? '' : 'Enter your password.');
     if (!username || !password) {
-        error.textContent = 'Enter your username and password.';
-        error.hidden = false;
+        (username ? form.password : form.username).focus();
         return;
     }
-    const button = form.querySelector('button[type=submit]');
+    const button = $('#login-submit');
     button.disabled = true;
-    button.textContent = 'Signing in…';
+    button.classList.add('is-loading');
+    button.querySelector('span').textContent = 'Signing in…';
     try {
         const user = await api('/api/auth/login', { method: 'POST', form: { username, password } });
         form.password.value = '';
         await enterApp(user);
     } catch (err) {
-        error.textContent = err.message;
-        error.hidden = false;
+        loginMessage(err.status === 401 ? 'Incorrect username or password.' : err.message);
+        form.password.select();
     } finally {
         button.disabled = false;
-        button.textContent = 'Sign in';
+        button.classList.remove('is-loading');
+        button.querySelector('span').textContent = 'Sign in';
     }
 }
 
@@ -134,24 +161,42 @@ async function logout() {
         // the session is gone either way
     }
     window.location.hash = '';
-    showLogin('You have been signed out.');
-    $('#login-error').className = 'alert info';
+    showLogin('You have been signed out.', 'info');
+}
+
+function initLogin() {
+    $('#login-brand').innerHTML = brandHtml(false);
+    $('#login-visual-brand').innerHTML = brandHtml(false);
+    $('#login-copyright').textContent = APP.copyright;
+    const form = $('#login-form');
+    const toggle = $('#password-toggle');
+    const paintToggle = (shown) => {
+        toggle.innerHTML = icon(shown ? 'eye-off' : 'eye');
+        toggle.setAttribute('aria-label', shown ? 'Hide password' : 'Show password');
+        toggle.setAttribute('aria-pressed', String(shown));
+    };
+    paintToggle(false);
+    toggle.addEventListener('click', () => {
+        const shown = form.password.type === 'password';
+        form.password.type = shown ? 'text' : 'password';
+        paintToggle(shown);
+        form.password.focus();
+    });
+    form.password.addEventListener('keyup', (e) => {
+        $('#caps-hint').hidden = !(e.getModifierState && e.getModifierState('CapsLock'));
+    });
+    for (const input of [form.username, form.password]) {
+        input.addEventListener('input', () => setFieldError(input, ''));
+    }
+    form.addEventListener('submit', login);
 }
 
 async function boot() {
-    initModal();
-    $('#login-form').addEventListener('submit', (e) => {
-        $('#login-error').className = 'alert error';
-        login(e);
-    });
-    $('#logout').addEventListener('click', logout);
-    $('#menu-toggle').addEventListener('click', () => {
-        const open = $('#sidebar').classList.toggle('open');
-        $('#menu-toggle').setAttribute('aria-expanded', String(open));
-    });
+    initDialogs();
+    initLogin();
     window.addEventListener('hashchange', route);
     onUnauthorized(() => {
-        if (state.user) showLogin('Your session has ended. Please sign in again.');
+        if (state.user) showLogin('Your session has ended. Please sign in again.', 'warning');
     });
 
     try {
@@ -161,13 +206,10 @@ async function boot() {
         if (err.status === 401) {
             showLogin();
         } else {
-            showView('login');
-            $('#login-error').textContent = `Cannot reach FleetPro: ${err.message}`;
-            $('#login-error').hidden = false;
+            showLogin(`Cannot reach ${APP.productName}: ${err.message}`);
             toast(err.message, 'error');
         }
     }
 }
 
 boot();
-

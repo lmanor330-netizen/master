@@ -37,8 +37,9 @@ public class MaintenanceController {
             @RequestParam(required = false) Long vehicleId, @RequestParam(required = false) MaintenanceStatus status,
             @RequestParam(required = false) ServiceType serviceType, @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to,
-            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
-        return service.list(q, vehicleId, status, serviceType, from, to, page, size);
+            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) String sort) {
+        return service.list(q, vehicleId, status, serviceType, from, to, page, size, sort);
     }
 
     @GetMapping("/upcoming")

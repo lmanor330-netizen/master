@@ -26,11 +26,12 @@ kept; the app is now served by the backend from `backend/src/main/resources/stat
 
 ```
  Browser ──HTTPS (session cookie + CSRF token)──▶ FleetPro (Spring Boot, one Render web service)
-                                                    ├─ static/          web app (plain ES modules, Leaflet 1.9.4 vendored)
+                                                    ├─ static/          web app (plain ES modules; Leaflet 1.9.4, Inter and Lucide icons vendored)
                                                     ├─ auth/            sign-in, users, roles, lockout
                                                     ├─ fleet/*          vehicles, drivers, trips, fuel, expenses, maintenance
                                                     ├─ gps/             live snapshot = vehicles ⨝ Traccar devices (10 s cache)
                                                     ├─ report/          reports + CSV
+                                                    ├─ analytics/       monthly trends, page summaries, alerts, activity feed
                                                     ├─ settings/        Traccar settings (AES-GCM encrypted password)
                                                     │        │
                                                     ▼        └──HTTPS + Basic auth──▶ Traccar /api/devices, /api/positions
@@ -81,7 +82,8 @@ kept; the app is now served by the backend from `backend/src/main/resources/stat
 ## API
 
 All endpoints except `/api/health` and `/api/auth/csrf` require a signed-in session. List endpoints
-take `q`, filters, `page` and `size` (≤ 200) and return `{items, page, size, total}`.
+take `q`, filters, `page`, `size` (≤ 200) and an optional `sort=field,asc|desc` (whitelisted per list; an
+unknown field returns 400), and return `{items, page, size, total}`.
 
 | Path | Methods | Notes |
 |------|---------|-------|
@@ -89,7 +91,11 @@ take `q`, filters, `page` and `size` (≤ 200) and return `{items, page, size, t
 | `/api/auth/logout` | POST | 204 |
 | `/api/auth/me`, `/api/auth/csrf` | GET | Current user / CSRF cookie |
 | `/api/account/password` | POST | Change own password (needs the current one) |
-| `/api/dashboard/summary`, `/api/config` | GET | Dashboard figures; currency, time zone, demo mode |
+| `/api/dashboard/summary`, `/api/config` | GET | Dashboard figures; currency, demo mode, company name, accent colour |
+| `/api/analytics/trends?months=6` | GET | Monthly trips, distance, utilization, fuel, mileage and costs (1–12 months; the current month is `partial`) |
+| `/api/analytics/summary` | GET | Counts for the Vehicles, Drivers, Trips and Maintenance pages |
+| `/api/analytics/alerts` | GET | Header notifications: overdue / due services, expired / expiring licences |
+| `/api/analytics/activity?limit=10` | GET | Latest trips, fuel, expenses and services |
 | `/api/live` | GET | Live snapshot: `source`, `counts`, `vehicles[]` |
 | `/api/vehicles`, `/api/drivers`, `/api/trips`, `/api/fuel`, `/api/expenses`, `/api/maintenance` | GET, POST; `/{id}` GET, PUT, DELETE | CRUD |
 | `/api/vehicles/options`, `/api/drivers/options` | GET | Lightweight lists for dropdowns |
@@ -98,7 +104,7 @@ take `q`, filters, `page` and `size` (≤ 200) and return `{items, page, size, t
 | `/api/gps/devices`, `/api/gps/devices/{id}`, `/api/gps/devices/{id}/position`, `/api/gps/positions` | GET | Raw Traccar data (moved from `/api/vehicles`) |
 | `/api/settings/traccar` | GET, PUT, DELETE (admin) | Never returns the password |
 | `/api/settings/traccar/test` | POST (admin) | Tests the given or saved settings |
-| `/api/settings/general` | GET, PUT (admin) | Currency, demo mode |
+| `/api/settings/general` | GET, PUT (admin) | Currency, demo mode, `companyName` (≤ 60), `accentColor` (`#RRGGBB`) |
 | `/api/users`, `/api/users/{id}` | GET, POST, PUT, DELETE (admin) | Cannot delete/disable yourself or the last admin |
 | `/api/health` | GET (public) | Liveness for Render |
 
@@ -248,7 +254,7 @@ The image build skips tests to keep Render builds short; run `mvn clean verify` 
 
 ## Tests
 
-`mvn clean verify` runs 96 tests. None of them contact a real Traccar server or database.
+`mvn clean verify` runs 100 tests. None of them contact a real Traccar server or database.
 
 | Test | Covers |
 |------|--------|
@@ -259,12 +265,35 @@ The image build skips tests to keep Render builds short; run `mvn clean verify` 
 | `GpsControllerTest`, `GpsServiceTest` | Raw GPS endpoints, status rules, knots → km/h |
 | `TraccarClientTest`, `TraccarClientTimeoutTest`, `TraccarPropertiesTest` | Traccar HTTP client, errors, timeouts, secret masking |
 | `SecretCipherTest`, `CsvTest`, `LoginAttemptServiceTest`, `DemoGpsGeneratorTest` | Encryption, CSV formula escaping, lockout rules, demo data |
+| `AnalyticsIntegrationTest` | Trends, summaries, alerts and activity from stored records only (zeros for an empty fleet), sort whitelist, appearance settings validation and permissions |
 | `DatabaseUrlEnvironmentPostProcessorTest`, `RenderPortConfigTest`, `FleetProApplicationTests` | Render `DATABASE_URL` and `PORT`, startup |
 
 The Docker image was also checked end to end: run with `--memory 512m` against PostgreSQL 17 using a
 Render-style `DATABASE_URL` and a local fake Traccar server, and driven in Chromium through sign-in,
 every menu page, all create/edit flows, the live map, reports with CSV download, the mobile menu and
 sign-out, with no Content-Security-Policy violations or script errors.
+
+## Customising the UI
+
+The web app is plain HTML, CSS and ES modules in `backend/src/main/resources/static/` (no build step).
+
+| To change | Edit |
+|-----------|------|
+| Colours, fonts, spacing, radii, shadows, sidebar and chart colours (light and dark) | `css/tokens.css`: every component reads these variables |
+| Product name, tagline, refresh intervals, page sizes, trend months | `APP` in `js/config.js` |
+| Sidebar groups, page order, labels, icons, page titles and subtitles | `NAVIGATION` in `js/config.js` |
+| Status colours / labels, accent presets offered in Settings | `STATUS_TONES`, `STATUS_LABELS`, `ACCENT_PRESETS` in `js/config.js` |
+| Company name and brand colour, without code | **Settings → General / Appearance** (admin; saved on the server, applies to every user) |
+| Light / dark / system theme | Header toggle or **Settings → Appearance** (saved per browser) |
+| Icons | Add an SVG body from [Lucide](https://lucide.dev) (ISC licence) to `ICONS` in `js/icons.js`, then use it by name |
+| Map start position | `DEFAULT_VIEW` in `js/map.js` |
+
+To add a page: create `js/pages/<name>.js` exporting `render(container, { meta, params })` (optionally
+returning a cleanup function), register it in `ROUTES` in `js/app.js`, and add it to `NAVIGATION`.
+List pages are built with `crudPage()` in `js/crud.js` (columns, filters, sorting, form fields, details panel).
+
+The strict Content-Security-Policy still applies: no inline scripts or `style=""` attributes; charts are
+SVG drawn by `js/charts.js` and all assets (Inter, icons, Leaflet) are served from the app itself.
 
 ---
 

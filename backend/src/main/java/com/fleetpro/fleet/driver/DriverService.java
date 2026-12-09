@@ -2,6 +2,7 @@ package com.fleetpro.fleet.driver;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -11,6 +12,7 @@ import com.fleetpro.common.BadRequestException;
 import com.fleetpro.common.ConflictException;
 import com.fleetpro.common.NotFoundException;
 import com.fleetpro.common.PageResponse;
+import com.fleetpro.common.Sorting;
 import com.fleetpro.common.Specs;
 import com.fleetpro.common.Text;
 import com.fleetpro.fleet.Refs.VehicleRef;
@@ -25,6 +27,10 @@ import jakarta.validation.constraints.Size;
 @Service
 @Transactional
 public class DriverService {
+
+    /** Client sort keys for the list endpoint, mapped to entity properties. */
+    static final Map<String, String> SORTS = Map.of("name", "name", "licenceExpiry", "licenceExpiry", "status", "status",
+            "licenceNumber", "licenceNumber");
 
     private final DriverRepository drivers;
     private final VehicleRepository vehicles;
@@ -57,10 +63,10 @@ public class DriverService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<DriverResponse> list(String q, DriverStatus status, Integer page, Integer size) {
+    public PageResponse<DriverResponse> list(String q, DriverStatus status, Integer page, Integer size, String sort) {
         var spec = Specs.<Driver>all(Specs.search(q, "name", "phone", "email", "licenceNumber"),
                 Specs.equal("status", status));
-        return PageResponse.of(drivers.findAll(spec, PageResponse.request(page, size, Sort.by("name"))), this::toResponse);
+        return PageResponse.of(drivers.findAll(spec, PageResponse.request(page, size, Sorting.parse(sort, SORTS, Sort.by("name")))), this::toResponse);
     }
 
     @Transactional(readOnly = true)

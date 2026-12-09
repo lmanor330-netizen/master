@@ -1,5 +1,6 @@
 package com.fleetpro.fleet.expense;
 
+import java.util.Map;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
@@ -9,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fleetpro.common.NotFoundException;
 import com.fleetpro.common.PageResponse;
+import com.fleetpro.common.Sorting;
 import com.fleetpro.common.Specs;
 import com.fleetpro.common.Text;
 import com.fleetpro.fleet.Refs.VehicleRef;
@@ -21,6 +23,10 @@ import jakarta.validation.constraints.Size;
 @Service
 @Transactional
 public class ExpenseService {
+
+    /** Client sort keys for the list endpoint, mapped to entity properties. */
+    static final Map<String, String> SORTS = Map.of("date", "expenseDate", "vehicle", "vehicle.registrationNumber",
+            "category", "category", "amount", "amount");
 
     private final ExpenseRepository expenses;
     private final VehicleService vehicles;
@@ -45,12 +51,12 @@ public class ExpenseService {
 
     @Transactional(readOnly = true)
     public PageResponse<ExpenseResponse> list(String q, Long vehicleId, ExpenseCategory category, LocalDate from,
-            LocalDate to, Integer page, Integer size) {
+            LocalDate to, Integer page, Integer size, String sort) {
         var spec = Specs.<Expense>all(Specs.search(q, "description", "reference", "vehicle.registrationNumber"),
                 Specs.equal("vehicle.id", vehicleId), Specs.equal("category", category),
                 Specs.between("expenseDate", from, to));
-        var sort = Sort.by(Sort.Order.desc("expenseDate"), Sort.Order.desc("id"));
-        return PageResponse.of(expenses.findAll(spec, PageResponse.request(page, size, sort)), ExpenseService::toResponse);
+        var order = Sorting.parse(sort, SORTS, Sort.by(Sort.Order.desc("expenseDate"), Sort.Order.desc("id")));
+        return PageResponse.of(expenses.findAll(spec, PageResponse.request(page, size, order)), ExpenseService::toResponse);
     }
 
     @Transactional(readOnly = true)

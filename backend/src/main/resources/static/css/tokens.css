@@ -1,0 +1,165 @@
+/* =============================================================================================
+   FleetPro design tokens — THE place to customise the look of the whole application.
+   ---------------------------------------------------------------------------------------------
+   • Change a value here and every page, chart, table, form and dialog follows.
+   • Light theme = :root. Dark theme = [data-theme="dark"] (only colours change).
+   • The accent (--primary) can also be changed without code in Settings → Appearance; derived
+     shades (hover, soft background, focus ring) are calculated from it automatically.
+   • Components must use these variables, never raw colours.
+   ============================================================================================= */
+
+:root {
+    /* ---- Brand --------------------------------------------------------------------------- */
+    --primary: #2563EB;
+    --primary-hover: color-mix(in srgb, var(--primary) 84%, #000);
+    --primary-soft: color-mix(in srgb, var(--primary) 10%, transparent);
+    --primary-border: color-mix(in srgb, var(--primary) 30%, transparent);
+    --on-primary: #FFFFFF;
+    --focus-ring: 0 0 0 3px color-mix(in srgb, var(--primary) 28%, transparent);
+
+    /* ---- Surfaces ------------------------------------------------------------------------ */
+    --bg: #F8FAFC;              /* page background */
+    --surface: #FFFFFF;         /* cards, tables, dialogs */
+    --surface-2: #F1F5F9;       /* table header, subtle fills */
+    --surface-3: #E2E8F0;       /* hover on subtle fills, skeletons */
+    --overlay: rgb(15 23 42 / 0.45);
+
+    /* ---- Text ---------------------------------------------------------------------------- */
+    --text: #0F172A;
+    --text-2: #64748B;          /* secondary */
+    --text-3: #94A3B8;          /* placeholders, disabled */
+
+    /* ---- Lines --------------------------------------------------------------------------- */
+    --border: #E2E8F0;
+    --border-strong: #CBD5E1;
+
+    /* ---- Status -------------------------------------------------------------------------- */
+    --success: #16A34A;
+    --warning: #F59E0B;
+    --error: #DC2626;
+    --info: #0284C7;
+    --neutral: #64748B;
+    --success-soft: color-mix(in srgb, var(--success) 12%, transparent);
+    --warning-soft: color-mix(in srgb, var(--warning) 16%, transparent);
+    --error-soft: color-mix(in srgb, var(--error) 11%, transparent);
+    --info-soft: color-mix(in srgb, var(--info) 12%, transparent);
+    --neutral-soft: color-mix(in srgb, var(--neutral) 13%, transparent);
+    --success-text: #15803D;
+    --warning-text: #B45309;
+    --error-text: #B91C1C;
+    --info-text: #0369A1;
+
+    /* Vehicle live status (map markers, badges, donut) */
+    --status-moving: var(--success);
+    --status-parked: var(--warning);
+    --status-offline: var(--error);
+    --status-unknown: #64748B;
+    --status-nogps: #A855F7;
+
+    /* Chart series, in order of use */
+    --chart-1: var(--primary);
+    --chart-2: #0EA5E9;
+    --chart-3: #F59E0B;
+    --chart-4: #10B981;
+    --chart-5: #8B5CF6;
+    --chart-6: #EC4899;
+    --chart-7: #64748B;
+    --chart-grid: var(--border);
+
+    /* ---- Sidebar (dark in both themes) --------------------------------------------------- */
+    --sidebar: #0F172A;
+    --sidebar-hover: #1E293B;
+    --sidebar-active: color-mix(in srgb, var(--primary) 22%, #0F172A);
+    --sidebar-text: #CBD5E1;
+    --sidebar-text-strong: #FFFFFF;
+    --sidebar-muted: #64748B;
+    --sidebar-border: #1E293B;
+    --sidebar-width: 248px;
+    --sidebar-width-collapsed: 68px;
+
+    /* ---- Typography ---------------------------------------------------------------------- */
+    --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    --text-xs: 11px;
+    --text-sm: 12.5px;
+    --text-base: 13.5px;
+    --text-md: 14.5px;
+    --text-lg: 16px;
+    --text-xl: 19px;
+    --text-2xl: 24px;
+    --weight-regular: 400;
+    --weight-medium: 500;
+    --weight-semibold: 600;
+    --weight-bold: 700;
+
+    /* ---- Spacing scale (4px grid) -------------------------------------------------------- */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+
+    /* ---- Shape & depth ------------------------------------------------------------------- */
+    --radius-sm: 6px;
+    --radius: 8px;
+    --radius-lg: 12px;
+    --radius-full: 999px;
+    --shadow-xs: 0 1px 2px rgb(15 23 42 / 0.05);
+    --shadow-sm: 0 1px 3px rgb(15 23 42 / 0.07), 0 1px 2px rgb(15 23 42 / 0.04);
+    --shadow-md: 0 6px 16px -4px rgb(15 23 42 / 0.12), 0 2px 4px rgb(15 23 42 / 0.05);
+    --shadow-lg: 0 20px 40px -12px rgb(15 23 42 / 0.28);
+
+    /* ---- Sizes & motion ------------------------------------------------------------------ */
+    --header-height: 60px;
+    --control-height: 36px;
+    --control-height-sm: 30px;
+    --content-max: 1600px;
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+    --duration: 160ms;
+
+    color-scheme: light;
+}
+
+/* ---- Dark theme: only colours change ----------------------------------------------------- */
+[data-theme="dark"] {
+    --primary-soft: color-mix(in srgb, var(--primary) 20%, transparent);
+    --primary-border: color-mix(in srgb, var(--primary) 45%, transparent);
+    --primary-hover: color-mix(in srgb, var(--primary) 80%, #fff);
+
+    --bg: #0B1120;
+    --surface: #111827;
+    --surface-2: #172033;
+    --surface-3: #243045;
+    --overlay: rgb(2 6 23 / 0.7);
+
+    --text: #E2E8F0;
+    --text-2: #94A3B8;
+    --text-3: #64748B;
+
+    --border: #1F2A3D;
+    --border-strong: #334155;
+
+    --success-text: #4ADE80;
+    --warning-text: #FBBF24;
+    --error-text: #F87171;
+    --info-text: #38BDF8;
+    --success-soft: color-mix(in srgb, var(--success) 20%, transparent);
+    --warning-soft: color-mix(in srgb, var(--warning) 20%, transparent);
+    --error-soft: color-mix(in srgb, var(--error) 22%, transparent);
+    --info-soft: color-mix(in srgb, var(--info) 22%, transparent);
+    --neutral-soft: color-mix(in srgb, var(--neutral) 24%, transparent);
+    --status-unknown: #94A3B8;
+
+    --sidebar: #080D19;
+    --sidebar-hover: #131C2E;
+    --sidebar-border: #131C2E;
+
+    --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.35);
+    --shadow-md: 0 8px 20px -6px rgb(0 0 0 / 0.55);
+    --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 0.7);
+
+    color-scheme: dark;
+}
