@@ -35,8 +35,9 @@ public class VehicleController {
     public PageResponse<VehicleResponse> list(@RequestParam(required = false) String q,
             @RequestParam(required = false) VehicleStatus status, @RequestParam(required = false) VehicleType type,
             @RequestParam(required = false) Boolean hasGps,
-            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
-        return service.list(q, status, type, hasGps, page, size);
+            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) String sort) {
+        return service.list(q, status, type, hasGps, page, size, sort);
     }
 
     @GetMapping("/options")

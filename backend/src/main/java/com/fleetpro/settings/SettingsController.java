@@ -29,7 +29,8 @@ public class SettingsController {
             @Size(max = 200) String password) {
     }
 
-    public record GeneralSettingsRequest(@Size(max = 3) String currency, Boolean demoMode) {
+    public record GeneralSettingsRequest(@Size(max = 3) String currency, Boolean demoMode, @Size(max = 60) String companyName,
+            @Size(max = 7) String accentColor) {
     }
 
     @GetMapping("/traccar")
@@ -61,6 +62,6 @@ public class SettingsController {
     @PutMapping("/general")
     public SettingsService.GeneralSettings saveGeneral(@Valid @RequestBody GeneralSettingsRequest body,
             Authentication auth) {
-        return settings.updateGeneral(body.currency(), body.demoMode(), auth.getName());
+        return settings.updateGeneral(body.currency(), body.demoMode(), body.companyName(), body.accentColor(), auth.getName());
     }
 }

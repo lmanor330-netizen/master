@@ -1,5 +1,6 @@
 package com.fleetpro.fleet.fuel;
 
+import java.util.Map;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -11,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fleetpro.common.BadRequestException;
 import com.fleetpro.common.NotFoundException;
 import com.fleetpro.common.PageResponse;
+import com.fleetpro.common.Sorting;
 import com.fleetpro.common.Specs;
 import com.fleetpro.common.Text;
 import com.fleetpro.fleet.Refs.DriverRef;
@@ -26,6 +28,10 @@ import jakarta.validation.constraints.Size;
 @Service
 @Transactional
 public class FuelService {
+
+    /** Client sort keys for the list endpoint, mapped to entity properties. */
+    static final Map<String, String> SORTS = Map.of("date", "fuelDate", "vehicle", "vehicle.registrationNumber", "litres", "litres",
+            "cost", "totalCost", "odometer", "odometerKm");
 
     private final FuelEntryRepository entries;
     private final VehicleService vehicles;
@@ -60,11 +66,11 @@ public class FuelService {
 
     @Transactional(readOnly = true)
     public PageResponse<FuelResponse> list(String q, Long vehicleId, LocalDate from, LocalDate to, Integer page,
-            Integer size) {
+            Integer size, String sort) {
         var spec = Specs.<FuelEntry>all(Specs.search(q, "station", "notes", "vehicle.registrationNumber"),
                 Specs.equal("vehicle.id", vehicleId), Specs.between("fuelDate", from, to));
-        var sort = Sort.by(Sort.Order.desc("fuelDate"), Sort.Order.desc("odometerKm"));
-        return PageResponse.of(entries.findAll(spec, PageResponse.request(page, size, sort)), this::toResponse);
+        var order = Sorting.parse(sort, SORTS, Sort.by(Sort.Order.desc("fuelDate"), Sort.Order.desc("odometerKm")));
+        return PageResponse.of(entries.findAll(spec, PageResponse.request(page, size, order)), this::toResponse);
     }
 
     @Transactional(readOnly = true)

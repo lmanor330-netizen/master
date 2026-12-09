@@ -1,89 +1,175 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FleetPro - Fleet Management</title>
+    <meta name="color-scheme" content="light dark">
+    <title>FleetPro · Fleet Management</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <!-- Applies the saved theme / accent before first paint -->
+    <script src="js/theme-boot.js"></script>
+    <link rel="preload" href="vendor/inter/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="css/app.css">
+    <!-- Design tokens first: edit css/tokens.css to restyle the whole app -->
+    <link rel="stylesheet" href="css/tokens.css">
+    <link rel="stylesheet" href="css/base.css">
+    <link rel="stylesheet" href="css/components.css">
+    <link rel="stylesheet" href="css/layout.css">
+    <link rel="stylesheet" href="css/pages.css">
     <script src="vendor/leaflet/leaflet.js" defer></script>
     <script src="js/app.js" type="module"></script>
 </head>
 
 <body>
+    <a class="skip-link" href="#page">Skip to content</a>
 
     <!-- Shown until the session check finishes -->
     <div id="boot" class="boot">
-        <div class="spinner" aria-hidden="true"></div>
-        <p>Loading FleetPro…</p>
-    </div>
-
-    <!-- Sign-in -->
-    <div id="login-view" class="login-view" hidden>
-        <form id="login-form" class="login-card" autocomplete="on" novalidate>
-            <div class="logo login-logo">🚛 FleetPro</div>
-            <h1>Sign in</h1>
-            <p class="muted">Fleet management for your team</p>
-            <label>Username
-                <input name="username" autocomplete="username" required autofocus>
-            </label>
-            <label>Password
-                <input name="password" type="password" autocomplete="current-password" required>
-            </label>
-            <div id="login-error" class="alert error" role="alert" hidden></div>
-            <button type="submit" class="btn primary block">Sign in</button>
-        </form>
-    </div>
-
-    <!-- Application -->
-    <div id="app-view" hidden>
-        <div class="sidebar" id="sidebar">
-            <div class="logo">🚛 FleetPro</div>
-            <button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="nav">☰ Menu</button>
-            <nav id="nav">
-                <a href="#/dashboard" data-route="dashboard">Dashboard</a>
-                <a href="#/live" data-route="live">Live Tracking</a>
-                <a href="#/vehicles" data-route="vehicles">Vehicles</a>
-                <a href="#/drivers" data-route="drivers">Drivers</a>
-                <a href="#/trips" data-route="trips">Trips</a>
-                <a href="#/fuel" data-route="fuel">Fuel Management</a>
-                <a href="#/expenses" data-route="expenses">Expenses</a>
-                <a href="#/maintenance" data-route="maintenance">Maintenance</a>
-                <a href="#/reports" data-route="reports">Reports</a>
-                <a href="#/settings" data-route="settings">Settings</a>
-            </nav>
+        <div class="boot-inner" role="status">
+            <div class="spinner" aria-hidden="true"></div>
+            <p>Loading FleetPro…</p>
         </div>
+    </div>
+
+    <!-- ============================== Sign-in ============================== -->
+    <main id="login-view" class="login" hidden>
+        <section class="login-visual" aria-hidden="true">
+            <svg class="login-art" viewBox="0 0 800 900" preserveAspectRatio="xMidYMid slice">
+                <defs>
+                    <linearGradient id="login-fade" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0" stop-color="#0B1222" stop-opacity="0.92"/>
+                        <stop offset="0.35" stop-color="#0B1222" stop-opacity="0"/>
+                        <stop offset="0.7" stop-color="#0B1222" stop-opacity="0"/>
+                        <stop offset="1" stop-color="#0B1222" stop-opacity="0.95"/>
+                    </linearGradient>
+                </defs>
+                <g>
+                    <path class="grid-line" d="M0 100H800M0 200H800M0 300H800M0 400H800M0 500H800M0 600H800M0 700H800M0 800H800"/>
+                    <path class="grid-line" d="M100 0V900M200 0V900M300 0V900M400 0V900M500 0V900M600 0V900M700 0V900"/>
+                </g>
+                <path class="road" d="M-20 640C140 600 220 520 330 470S560 420 820 300"/>
+                <path class="road-center" d="M-20 640C140 600 220 520 330 470S560 420 820 300"/>
+                <path class="road" d="M180 920C210 760 260 640 330 470S420 200 470 -20"/>
+                <path class="road-center" d="M180 920C210 760 260 640 330 470S420 200 470 -20"/>
+                <path class="road" d="M520 920C540 760 600 600 820 560"/>
+                <rect class="depot" x="560" y="610" width="120" height="74" rx="10"/>
+                <path class="route" d="M120 610C220 570 280 520 330 470S470 360 600 370"/>
+                <circle class="pin-ring ring-moving" cx="600" cy="370" r="22"/>
+                <circle class="pin-moving" cx="600" cy="370" r="9"/>
+                <path class="road-center" d="M600 348V278"/>
+                <circle class="pin-ring ring-parked" cx="300" cy="300" r="18"/>
+                <circle class="pin-parked" cx="300" cy="300" r="8"/>
+                <circle class="pin-moving" cx="230" cy="700" r="8"/>
+                <circle class="pin-offline" cx="660" cy="520" r="7"/>
+                <circle class="pin-moving" cx="120" cy="610" r="7"/>
+                <g transform="translate(440 200)">
+                    <rect class="card-bg" width="230" height="78" rx="10"/>
+                    <rect class="card-accent" x="16" y="18" width="8" height="8" rx="4"/>
+                    <text class="card-text" x="32" y="27">TN 09 AB 4521 · Moving</text>
+                    <text class="card-sub" x="16" y="50">52 km/h · Driver R. Kumar</text>
+                    <text class="card-sub" x="16" y="66">Updated just now</text>
+                </g>
+                <rect class="fade" width="800" height="900"/>
+            </svg>
+            <div id="login-visual-brand"></div>
+            <div class="login-copy">
+                <h2>Every vehicle, trip and rupee — in one place.</h2>
+                <p>Live GPS tracking, trip dispatch, fuel, expenses and maintenance for growing fleets.</p>
+            </div>
+            <div class="login-points">
+                <span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>Secure sign-in</span>
+                <span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>Live GPS via Traccar</span>
+                <span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>Reports &amp; CSV export</span>
+            </div>
+        </section>
+
+        <section class="login-panel">
+            <form id="login-form" class="login-form" autocomplete="on" novalidate aria-labelledby="login-title">
+                <div id="login-brand"></div>
+                <div>
+                    <h1 id="login-title">Welcome back</h1>
+                    <p class="lead">Sign in to your fleet workspace.</p>
+                </div>
+                <div id="login-message" aria-live="polite"></div>
+                <label class="field">
+                    <span>Username</span>
+                    <input class="input" name="username" autocomplete="username" required autofocus aria-describedby="username-error">
+                    <span id="username-error" class="field-error" hidden></span>
+                </label>
+                <label class="field">
+                    <span>Password</span>
+                    <span class="input-icon has-action">
+                        <input class="input" name="password" type="password" autocomplete="current-password" required aria-describedby="password-error caps-hint">
+                        <button type="button" id="password-toggle" class="input-action"></button>
+                    </span>
+                    <span id="password-error" class="field-error" hidden></span>
+                    <span id="caps-hint" class="hint" hidden>Caps Lock is on.</span>
+                </label>
+                <button type="submit" id="login-submit" class="btn btn-primary btn-block"><span>Sign in</span></button>
+                <p class="login-foot">Accounts are created by your FleetPro administrator.<br><span id="login-copyright"></span></p>
+            </form>
+        </section>
+    </main>
+
+    <!-- ============================== Application ============================== -->
+    <div id="app-view" class="app" hidden>
+        <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+            <div class="sidebar-head">
+                <div id="sidebar-brand"></div>
+                <button type="button" class="btn btn-ghost btn-icon btn-sm sidebar-collapse" id="sidebar-collapse" aria-label="Collapse sidebar"></button>
+            </div>
+            <nav id="nav" class="nav"></nav>
+            <div class="sidebar-foot dropdown">
+                <button type="button" class="profile" id="profile"></button>
+                <div class="menu" id="profile-menu" hidden></div>
+            </div>
+        </aside>
+        <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 
         <div class="main">
-            <div class="header">
-                <div>
-                    <h1 id="page-title">Fleet Overview</h1>
-                    <p id="page-subtitle">Monitor and manage your vehicles</p>
+            <header class="header">
+                <button type="button" class="btn btn-ghost btn-icon mobile-menu" id="menu-toggle" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar"></button>
+                <div class="header-title">
+                    <nav class="breadcrumbs" id="breadcrumbs" aria-label="Breadcrumb"></nav>
+                    <h1 id="page-title" tabindex="-1"></h1>
                 </div>
-                <div class="user-box">
-                    <span id="data-badge" class="data-badge" hidden></span>
-                    <span class="user-name"><strong id="user-name">Admin</strong> <small id="user-role" class="muted"></small></span>
-                    <button type="button" id="logout" class="btn small">Log out</button>
+                <div class="header-actions">
+                    <span id="gps-status" class="gps-pill" role="status" hidden></span>
+                    <div class="dropdown">
+                        <button type="button" class="btn btn-ghost btn-icon bell" id="notif-btn" aria-label="Notifications"></button>
+                        <div class="menu notif-menu" id="notif-menu" hidden></div>
+                    </div>
+                    <button type="button" class="btn btn-ghost btn-icon" id="theme-toggle"></button>
+                    <div class="dropdown">
+                        <button type="button" class="user-btn" id="user-btn"></button>
+                        <div class="menu" id="user-menu" hidden></div>
+                    </div>
                 </div>
-            </div>
+            </header>
 
-            <div id="page" aria-live="polite"></div>
-
-            <p class="footer">FleetPro © 2026</p>
+            <main id="page" class="page" tabindex="-1" aria-live="polite"></main>
         </div>
     </div>
 
-    <!-- Shared modal for forms, details and confirmations -->
-    <dialog id="modal" class="modal">
+    <!-- Shared modal for forms and confirmations -->
+    <dialog id="modal" class="modal" aria-labelledby="modal-title">
         <div class="modal-head">
             <h2 id="modal-title"></h2>
-            <button type="button" class="icon-btn" id="modal-close" aria-label="Close">✕</button>
+            <button type="button" class="btn btn-ghost btn-icon btn-sm" id="modal-close" aria-label="Close"></button>
         </div>
-        <div id="modal-body"></div>
+        <div class="modal-body" id="modal-body"></div>
+    </dialog>
+
+    <!-- Side panel for record details -->
+    <dialog id="drawer" class="drawer" aria-labelledby="drawer-title">
+        <div class="modal-head">
+            <h2 id="drawer-title"></h2>
+            <button type="button" class="btn btn-ghost btn-icon btn-sm" id="drawer-close" aria-label="Close"></button>
+        </div>
+        <div class="drawer-body" id="drawer-body"></div>
+        <div class="drawer-foot" id="drawer-foot" hidden></div>
     </dialog>
 
     <div id="toasts" class="toasts" aria-live="assertive"></div>
-
 </body>
 </html>

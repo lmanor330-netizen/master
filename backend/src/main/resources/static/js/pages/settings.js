@@ -1,41 +1,118 @@
 import { api } from '../api.js';
+import { ACCENT_PRESETS, APP } from '../config.js';
+import { applyBranding, refreshGpsStatus } from '../shell.js';
+import { setAccent, setTheme, themePreference } from '../theme.js';
 import {
-    $, badge, confirmDialog, emptyHtml, errorHtml, esc, formDialog, label, loadingHtml, options, state, toast,
+    $, $$, alertHtml, avatarHtml, badge, busy, cardHtml, confirmDialog, emptyHtml, errorHtml, esc, formDialog, icon, label, loadingHtml,
+    options, state, toast,
 } from '../ui.js';
+import { pageHead } from './common.js';
 
-export const title = ['Settings', 'GPS integration, preferences, users and your account'];
+const DEFAULT_ACCENT = '#2563EB';
 
-export function render(container, { refreshConfig }) {
+export function render(container, { refreshConfig, params, meta }) {
     const admin = state.user.admin;
-    const tabs = admin
-        ? [['traccar', 'Traccar GPS'], ['general', 'General'], ['users', 'Users'], ['account', 'My account']]
-        : [['account', 'My account']];
-    let current = tabs[0][0];
+    const sections = [
+        ...(admin ? [['general', 'General', 'building-2'], ['traccar', 'Traccar GPS', 'satellite']] : []),
+        ['appearance', 'Appearance', 'palette'],
+        ...(admin ? [['users', 'Users', 'users']] : []),
+        ['roles', 'Roles & permissions', 'shield-check'],
+        ['account', 'My account', 'user'],
+    ];
+    let current = sections.some(([k]) => k === params.get('tab')) ? params.get('tab') : sections[0][0];
 
     container.innerHTML = `
-      ${admin ? '' : '<div class="alert info">GPS, general settings and users can only be changed by an administrator.</div>'}
-      <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${k === current ? 'active' : ''}">${esc(l)}</button>`).join('')}</div>
-      <div class="panel" data-content></div>`;
+      ${pageHead(meta)}
+      ${admin ? '' : alertHtml('info', 'GPS, general settings, branding and users can only be changed by an administrator.')}
+      <div class="settings">
+        <nav class="settings-nav" aria-label="Settings sections">
+          ${sections.map(([k, l, i]) => `<button type="button" data-tab="${k}" class="${k === current ? 'is-active' : ''}" aria-current="${k === current ? 'page' : 'false'}">${icon(i)}${esc(l)}</button>`).join('')}
+        </nav>
+        <div data-content></div>
+      </div>`;
     const content = $('[data-content]', container);
+    const views = { general, traccar, appearance, users, roles, account };
 
-    const show = () => ({ traccar, general, users, account })[current]();
-    container.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+    const show = () => {
+        applyBranding(); // drop any unsaved accent preview
+        content.innerHTML = `<section class="card">${loadingHtml()}</section>`;
+        views[current]();
+    };
+    $$('[data-tab]', container).forEach((b) => b.addEventListener('click', () => {
         current = b.dataset.tab;
-        container.querySelectorAll('[data-tab]').forEach((t) => t.classList.toggle('active', t === b));
+        $$('[data-tab]', container).forEach((t) => {
+            t.classList.toggle('is-active', t === b);
+            t.setAttribute('aria-current', t === b ? 'page' : 'false');
+        });
+        history.replaceState(null, '', `#/settings?tab=${current}`);
         show();
     }));
     show();
-    return () => {};
+    return () => applyBranding();
+
+    function failed(err, retry) {
+        content.innerHTML = `<section class="card">${errorHtml(err.message)}</section>`;
+        $('[data-retry]', content)?.addEventListener('click', retry);
+    }
+
+    // ---- General ---------------------------------------------------------------------------
+    async function general() {
+        let g;
+        try {
+            g = await api('/api/settings/general');
+        } catch (err) {
+            failed(err, general);
+            return;
+        }
+        content.innerHTML = cardHtml({
+            title: 'General', iconName: 'building-2', subtitle: 'Company details, currency and demo data',
+            body: `<form data-form novalidate>
+              <div class="form-grid">
+                <label><span class="label">Company name</span><input name="companyName" maxlength="60" value="${esc(g.companyName || '')}" placeholder="${esc(APP.tagline)}">
+                  <span class="hint">Shown under the ${esc(APP.productName)} logo for every user.</span></label>
+                <label><span class="label">Currency (ISO code) <span class="req">*</span></span><input name="currency" required maxlength="3" pattern="[A-Za-z]{3}" value="${esc(g.currency)}">
+                  <span class="hint">Used to display amounts, e.g. INR, USD, EUR.</span></label>
+              </div>
+              <div class="form-section">Demo data</div>
+              <label class="switch-row"><span class="switch"><input type="checkbox" name="demoMode" ${g.demoMode ? 'checked' : ''}><span class="track"></span></span>
+                <span><strong>Demo GPS mode</strong><span class="hint">Show simulated vehicle positions while Traccar is not configured.</span></span></label>
+              ${alertHtml('info', 'Demo positions are labelled “DEMO” everywhere they appear and are never mixed with real GPS data: as soon as Traccar is configured, only real positions are shown.')}
+              <div data-result></div>
+              <div class="form-actions"><button type="submit" class="btn btn-primary">Save changes</button></div>
+            </form>`,
+        });
+        const form = $('[data-form]', content);
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const result = $('[data-result]', form);
+            if (!form.checkValidity()) {
+                form.currency.setAttribute('aria-invalid', 'true');
+                result.innerHTML = alertHtml('error', 'Currency must be a 3-letter code such as INR.');
+                return;
+            }
+            await busy(form.querySelector('[type=submit]'), async () => {
+                try {
+                    await api('/api/settings/general', { method: 'PUT', body: {
+                        currency: form.currency.value.trim().toUpperCase(), demoMode: form.demoMode.checked,
+                        companyName: form.companyName.value.trim(), accentColor: g.accentColor } });
+                    await refreshConfig();
+                    refreshGpsStatus();
+                    result.innerHTML = '';
+                    toast('Settings saved', 'success');
+                } catch (err) {
+                    result.innerHTML = alertHtml('error', esc(err.message));
+                }
+            });
+        });
+    }
 
     // ---- Traccar ---------------------------------------------------------------------------
     async function traccar() {
-        content.innerHTML = loadingHtml('Loading GPS settings…');
         let s;
         try {
             s = await api('/api/settings/traccar');
         } catch (err) {
-            content.innerHTML = errorHtml(err.message);
-            $('[data-retry]', content)?.addEventListener('click', traccar);
+            failed(err, traccar);
             return;
         }
         const sourceText = {
@@ -43,76 +120,88 @@ export function render(container, { refreshConfig }) {
             ENVIRONMENT: 'Server environment variables (TRACCAR_URL / TRACCAR_EMAIL / TRACCAR_PASSWORD)',
             NONE: 'Not configured',
         }[s.source];
-        content.innerHTML = `
-          <h2>Traccar GPS server</h2>
-          <p class="muted">FleetPro reads devices and positions from your Traccar server. Use a dedicated Traccar user with
-            read-only access to the fleet's devices. The password is sent to the server only when you save or test, is stored
-            encrypted, and is never shown again or sent back to any browser.</p>
-          <dl class="details">
-            <dt>Current source</dt><dd>${esc(sourceText)}</dd>
-            <dt>Server URL</dt><dd>${esc(s.url || '—')}</dd>
-            <dt>User email</dt><dd>${esc(s.email || '—')}</dd>
-            <dt>Password</dt><dd>${s.passwordSet ? '•••••••• (set)' : 'Not set'}</dd>
-          </dl>
-          ${s.problem ? `<div class="alert error">${esc(s.problem)}</div>` : ''}
-          ${!s.encryptionAvailable ? `<div class="alert warn">Saving settings here requires the server variable
-            <code>FLEETPRO_ENCRYPTION_KEY</code> (at least 32 random characters). Until it is set, configure Traccar with
-            the TRACCAR_* environment variables. You can still test a connection below.</div>` : ''}
-          <form data-form novalidate>
-            <div class="form-grid">
-              <label class="full">Traccar server URL <span class="req">*</span>
-                <input name="url" type="url" required maxlength="500" placeholder="https://gps.example.com" value="${esc(s.url || '')}"></label>
-              <label>User email <span class="req">*</span>
-                <input name="email" required maxlength="150" autocomplete="off" value="${esc(s.email || '')}"></label>
-              <label>Password
-                <input name="password" type="password" maxlength="200" autocomplete="new-password"
-                  placeholder="${s.passwordSet ? 'Leave blank to keep the saved password' : 'Traccar password'}">
-                <span class="hint">Required when the URL changes.</span></label>
-            </div>
-            <div data-result></div>
-            <div class="form-actions">
-              ${s.source === 'DATABASE' ? '<button type="button" class="btn danger" data-clear>Remove saved settings</button>' : ''}
-              <button type="button" class="btn" data-test>Test connection</button>
-              <button type="submit" class="btn primary" ${s.encryptionAvailable ? '' : 'disabled'}>Save settings</button>
-            </div>
-          </form>`;
+        const connected = s.source !== 'NONE' && !s.problem;
+        content.innerHTML = cardHtml({
+            title: 'Traccar GPS server', iconName: 'satellite',
+            subtitle: 'FleetPro reads devices and positions from your Traccar server. Use a dedicated Traccar user with read-only access to the fleet\'s devices.',
+            actions: badge(connected ? 'ACTIVE' : 'INACTIVE', { text: connected ? 'Configured' : s.source === 'NONE' ? 'Not configured' : 'Problem' }),
+            body: `<dl class="dl">
+                <dt>Current source</dt><dd>${esc(sourceText)}</dd>
+                <dt>Server URL</dt><dd>${esc(s.url || '—')}</dd>
+                <dt>User email</dt><dd>${esc(s.email || '—')}</dd>
+                <dt>Password</dt><dd>${s.passwordSet ? `${icon('lock', { size: 14 })} Set (never shown)` : 'Not set'}</dd>
+              </dl>
+              ${s.problem ? alertHtml('error', esc(s.problem)) : ''}
+              ${!s.encryptionAvailable ? alertHtml('warning', `Saving settings here requires the server variable <code>FLEETPRO_ENCRYPTION_KEY</code>
+                (at least 32 random characters). Until it is set, configure Traccar with the TRACCAR_* environment variables. You can still test a connection below.`) : ''}
+              <form data-form novalidate>
+                <div class="form-section">Connection</div>
+                <div class="form-grid">
+                  <label class="full"><span class="label">Traccar server URL <span class="req">*</span></span>
+                    <input name="url" type="url" required maxlength="500" placeholder="https://gps.example.com" value="${esc(s.url || '')}"></label>
+                  <label><span class="label">User email <span class="req">*</span></span>
+                    <input name="email" required maxlength="150" autocomplete="off" value="${esc(s.email || '')}"></label>
+                  <label><span class="label">Password</span>
+                    <input name="password" type="password" maxlength="200" autocomplete="new-password"
+                      placeholder="${s.passwordSet ? 'Leave blank to keep the saved password' : 'Traccar password'}">
+                    <span class="hint">Sent only when you save or test; stored encrypted. Required when the URL changes.</span></label>
+                </div>
+                <div data-result></div>
+                <div class="form-actions">
+                  ${s.source === 'DATABASE' ? `<button type="button" class="btn btn-danger" data-clear>${icon('trash-2')}Remove saved settings</button>` : ''}
+                  <span class="spacer"></span>
+                  <button type="button" class="btn" data-test>${icon('activity')}Test connection</button>
+                  <button type="submit" class="btn btn-primary" ${s.encryptionAvailable ? '' : 'disabled'}>Save settings</button>
+                </div>
+              </form>`,
+        });
         const form = $('[data-form]', content);
         const result = $('[data-result]', content);
         const values = () => ({ url: form.url.value.trim(), email: form.email.value.trim(), password: form.password.value });
+        const invalid = () => {
+            $$('[aria-invalid]', form).forEach((el) => el.removeAttribute('aria-invalid'));
+            const bad = form.querySelector(':invalid');
+            if (!bad) return false;
+            bad.setAttribute('aria-invalid', 'true');
+            result.innerHTML = alertHtml('error', 'Enter a valid server URL (including https://) and the Traccar user email.');
+            bad.focus();
+            return true;
+        };
 
-        $('[data-test]', content).addEventListener('click', async (e) => {
-            e.target.disabled = true;
-            result.innerHTML = loadingHtml('Testing connection…');
-            try {
-                const r = await api('/api/settings/traccar/test', { method: 'POST', body: values() });
-                result.innerHTML = `<div class="alert ${r.success ? 'ok' : 'error'}">${r.success ? '✔' : '✖'} ${esc(r.message)} <small>(${r.durationMs} ms)</small></div>`;
-            } catch (err) {
-                result.innerHTML = `<div class="alert error">${esc(err.message)}</div>`;
-            } finally {
-                e.target.disabled = false;
-            }
+        $('[data-test]', content).addEventListener('click', (e) => {
+            if (invalid()) return;
+            busy(e.currentTarget, async () => {
+                result.innerHTML = '';
+                try {
+                    const r = await api('/api/settings/traccar/test', { method: 'POST', body: values() });
+                    result.innerHTML = alertHtml(r.success ? 'success' : 'error', `${esc(r.message)} <span class="muted">(${r.durationMs} ms)</span>`);
+                } catch (err) {
+                    result.innerHTML = alertHtml('error', esc(err.message));
+                }
+            });
         });
-        form.addEventListener('submit', async (e) => {
+        form.addEventListener('submit', (e) => {
             e.preventDefault();
-            if (!form.checkValidity()) {
-                result.innerHTML = '<div class="alert error">Enter a valid URL and email.</div>';
-                return;
-            }
-            try {
-                await api('/api/settings/traccar', { method: 'PUT', body: values() });
-                toast('Traccar settings saved', 'ok');
-                await refreshConfig();
-                traccar();
-            } catch (err) {
-                result.innerHTML = `<div class="alert error">${esc(err.message)}</div>`;
-            }
+            if (invalid()) return;
+            busy(form.querySelector('[type=submit]'), async () => {
+                try {
+                    await api('/api/settings/traccar', { method: 'PUT', body: values() });
+                    toast('Traccar settings saved', 'success');
+                    await refreshConfig();
+                    refreshGpsStatus();
+                    traccar();
+                } catch (err) {
+                    result.innerHTML = alertHtml('error', esc(err.message));
+                }
+            });
         });
         $('[data-clear]', content)?.addEventListener('click', async () => {
-            if (!(await confirmDialog('Remove the saved Traccar settings? The server environment variables (if any) will be used instead.', 'Remove'))) return;
+            if (!(await confirmDialog('Remove the saved Traccar settings? The server environment variables (if any) will be used instead.', 'Remove', { title: 'Remove GPS settings' }))) return;
             try {
                 await api('/api/settings/traccar', { method: 'DELETE' });
-                toast('Saved Traccar settings removed', 'ok');
+                toast('Saved Traccar settings removed', 'success');
                 await refreshConfig();
+                refreshGpsStatus();
                 traccar();
             } catch (err) {
                 toast(err.message, 'error');
@@ -120,84 +209,135 @@ export function render(container, { refreshConfig }) {
         });
     }
 
-    // ---- General ---------------------------------------------------------------------------
-    async function general() {
-        content.innerHTML = loadingHtml();
-        let g;
-        try {
-            g = await api('/api/settings/general');
-        } catch (err) {
-            content.innerHTML = errorHtml(err.message);
-            $('[data-retry]', content)?.addEventListener('click', general);
-            return;
-        }
-        content.innerHTML = `<h2>General</h2>
-          <form data-form novalidate>
-            <div class="form-grid">
-              <label>Currency (ISO code)<input name="currency" required maxlength="3" pattern="[A-Za-z]{3}" value="${esc(g.currency)}">
-                <span class="hint">Used to display amounts, e.g. INR, USD, EUR.</span></label>
-              <label class="check full"><input type="checkbox" name="demoMode" ${g.demoMode ? 'checked' : ''}>
-                Demo GPS mode — show simulated vehicle positions while Traccar is not configured</label>
-            </div>
-            <div class="alert info">Demo positions are clearly labelled “DEMO” everywhere they appear and are never mixed with
-              real GPS data: as soon as Traccar is configured, only real positions are shown.</div>
-            <div class="form-actions"><button type="submit" class="btn primary">Save</button></div>
-          </form>`;
-        const form = $('[data-form]', content);
-        form.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            if (!form.checkValidity()) {
-                toast('Currency must be a 3-letter code', 'error');
+    // ---- Appearance ------------------------------------------------------------------------
+    async function appearance() {
+        let g = null;
+        if (admin) {
+            try {
+                g = await api('/api/settings/general');
+            } catch (err) {
+                failed(err, appearance);
                 return;
             }
-            try {
-                await api('/api/settings/general', { method: 'PUT', body: { currency: form.currency.value.trim().toUpperCase(), demoMode: form.demoMode.checked } });
-                await refreshConfig();
-                toast('Settings saved', 'ok');
-            } catch (err) {
-                toast(err.message, 'error');
-            }
+        }
+        const pref = themePreference();
+        const savedAccent = (state.config.accentColor || DEFAULT_ACCENT).toUpperCase();
+        let accent = savedAccent;
+        const themes = [['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['system', 'System', 'monitor']];
+        content.innerHTML = cardHtml({
+            title: 'Theme', iconName: 'sun', subtitle: 'Saved in this browser only.',
+            body: `<div class="theme-cards" role="radiogroup" aria-label="Theme">${themes.map(([k, l, i]) => `
+                <button type="button" class="theme-card${k === pref ? ' is-active' : ''}" data-theme-choice="${k}" role="radio" aria-checked="${k === pref}">
+                  <span class="theme-preview ${k}"><i class="pv-side"></i><i class="pv-main"></i></span>
+                  <span>${icon(i, { size: 15 })} ${esc(l)}</span></button>`).join('')}</div>`,
+        }) + (admin ? cardHtml({
+            title: 'Brand colour', iconName: 'palette', subtitle: 'Applies to buttons, links, charts and highlights for every user.',
+            body: `<div class="swatches" role="radiogroup" aria-label="Accent colour">
+                ${ACCENT_PRESETS.map((c) => `<button type="button" class="swatch-btn c-${c.slice(1)}${c === accent ? ' is-active' : ''}" data-accent="${c}" role="radio" aria-checked="${c === accent}" aria-label="${c}" data-tooltip="${c}"></button>`).join('')}
+                <label class="custom-color"><input type="color" data-custom value="${esc(accent.toLowerCase())}" aria-label="Custom colour"><span class="muted" data-accent-code>${esc(accent)}</span></label>
+              </div>
+              <div class="accent-preview">
+                <button type="button" class="btn btn-primary" tabindex="-1">${icon('plus')}Primary button</button>
+                <a href="#/settings?tab=appearance" tabindex="-1">Link text</a>
+                <span class="badge primary">Badge</span>
+                <span class="chip is-active">Selected</span>
+              </div>
+              <div data-result></div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-ghost" data-reset>Reset to default</button>
+                <span class="spacer"></span>
+                <button type="button" class="btn" data-revert disabled>Cancel</button>
+                <button type="button" class="btn btn-primary" data-save disabled>Save brand colour</button>
+              </div>`,
+        }) : cardHtml({
+            title: 'Brand colour', iconName: 'palette',
+            body: `<p class="muted">Your organisation uses <span class="badge primary">${esc(savedAccent)}</span>. An administrator can change it here.</p>`,
+        })) + cardHtml({
+            title: 'Customising further', iconName: 'square-pen',
+            body: `<p class="muted">Developers can restyle the whole app from <code>css/tokens.css</code> (colours, fonts, spacing, radii, chart colours)
+              and change navigation, labels and refresh rates in <code>js/config.js</code>. See “Customising the UI” in the README.</p>`,
         });
+
+        $$('[data-theme-choice]', content).forEach((b) => b.addEventListener('click', () => {
+            setTheme(b.dataset.themeChoice);
+            $$('[data-theme-choice]', content).forEach((x) => {
+                x.classList.toggle('is-active', x === b);
+                x.setAttribute('aria-checked', String(x === b));
+            });
+        }));
+        if (!admin) return;
+
+        const preview = (c) => {
+            accent = c.toUpperCase();
+            setAccent(accent);
+            $$('[data-accent]', content).forEach((x) => {
+                x.classList.toggle('is-active', x.dataset.accent === accent);
+                x.setAttribute('aria-checked', String(x.dataset.accent === accent));
+            });
+            $('[data-custom]', content).value = accent.toLowerCase();
+            $('[data-accent-code]', content).textContent = accent;
+            const dirty = accent !== savedAccent;
+            $('[data-save]', content).disabled = !dirty;
+            $('[data-revert]', content).disabled = !dirty;
+        };
+        $$('[data-accent]', content).forEach((b) => b.addEventListener('click', () => preview(b.dataset.accent)));
+        $('[data-custom]', content).addEventListener('input', (e) => preview(e.target.value));
+        $('[data-reset]', content).addEventListener('click', () => preview(DEFAULT_ACCENT));
+        $('[data-revert]', content).addEventListener('click', () => preview(savedAccent));
+        $('[data-save]', content).addEventListener('click', (e) => busy(e.currentTarget, async () => {
+            try {
+                await api('/api/settings/general', { method: 'PUT', body: {
+                    currency: g.currency, demoMode: g.demoMode, companyName: g.companyName || '', accentColor: accent } });
+                await refreshConfig();
+                toast('Brand colour saved for all users', 'success');
+                appearance();
+            } catch (err) {
+                $('[data-result]', content).innerHTML = alertHtml('error', esc(err.message));
+            }
+        }));
     }
 
     // ---- Users -----------------------------------------------------------------------------
     async function users() {
-        content.innerHTML = loadingHtml('Loading users…');
         let list;
         try {
             list = await api('/api/users');
         } catch (err) {
-            content.innerHTML = errorHtml(err.message);
-            $('[data-retry]', content)?.addEventListener('click', users);
+            failed(err, users);
             return;
         }
-        content.innerHTML = `<div class="panel-head"><h2>Users</h2><button type="button" class="btn primary" data-add>+ Add user</button></div>
-          <p class="muted"><strong>Admin</strong>: everything, including users and settings · <strong>Manager</strong>: add, edit and delete
-            fleet records · <strong>Viewer</strong>: read-only.</p>
-          ${list.length ? `<table><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>
-          ${list.map((u, i) => `<tr><td><strong>${esc(u.username)}</strong>${u.username === state.user.username ? ' <small class="muted">(you)</small>' : ''}</td>
-            <td>${esc(u.fullName || '—')}</td><td>${esc(label(u.role))}</td><td>${badge(u.enabled ? 'ACTIVE' : 'INACTIVE')}</td>
-            <td><div class="actions"><button type="button" class="btn small" data-edit="${i}">Edit</button>
-            ${u.username === state.user.username ? '' : `<button type="button" class="btn small danger" data-delete="${i}">Delete</button>`}</div></td></tr>`).join('')}
-          </tbody></table>` : emptyHtml('No users.')}`;
         const roles = options(['ADMIN', 'MANAGER', 'VIEWER']);
+        const roleTone = { ADMIN: 'violet', MANAGER: 'info', VIEWER: '' };
+        content.innerHTML = cardHtml({
+            title: 'Users', iconName: 'users', subtitle: `${list.length} user${list.length === 1 ? '' : 's'} can sign in to ${esc(APP.productName)}.`,
+            actions: `<button type="button" class="btn btn-primary" data-add>${icon('user-plus')}Add user</button>`,
+            bodyClass: 'flush',
+            body: list.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>User</th><th>Role</th><th>Status</th><th class="num"><span class="sr-only">Actions</span></th></tr></thead><tbody>
+              ${list.map((u, i) => `<tr><td><div class="entity">${avatarHtml(u.fullName || u.username)}<div class="entity-text"><span class="entity-title">${esc(u.fullName || u.username)}${u.username === state.user.username ? ' <span class="tag">You</span>' : ''}</span><span class="entity-sub">${esc(u.username)}</span></div></div></td>
+                <td>${badge(u.role, { tone: roleTone[u.role] })}</td><td>${badge(u.enabled ? 'ACTIVE' : 'INACTIVE', { text: u.enabled ? 'Enabled' : 'Disabled' })}</td>
+                <td class="actions-cell"><div class="row-actions">
+                  <button type="button" class="btn btn-ghost btn-icon btn-sm" data-edit="${i}" aria-label="Edit ${esc(u.username)}" data-tooltip="Edit">${icon('pencil')}</button>
+                  ${u.username === state.user.username ? '' : `<button type="button" class="btn btn-ghost btn-icon btn-sm btn-danger" data-delete="${i}" aria-label="Delete ${esc(u.username)}" data-tooltip="Delete">${icon('trash-2')}</button>`}
+                </div></td></tr>`).join('')}
+              </tbody></table></div>` : emptyHtml('No users.'),
+        });
         $('[data-add]', content).addEventListener('click', () => formDialog({
             title: 'Add user',
             fields: [
                 { name: 'username', label: 'Username', required: true, maxlength: 100, autocomplete: 'off', hint: 'Letters, digits, . _ @ - (3–100 characters)' },
                 { name: 'fullName', label: 'Full name', maxlength: 150 },
-                { name: 'role', label: 'Role', type: 'select', required: true, options: roles },
-                { name: 'password', label: 'Initial password', type: 'password', required: true, autocomplete: 'new-password', hint: 'At least 10 characters.' },
+                { name: 'role', label: 'Role', type: 'select', required: true, options: roles, hint: 'See Roles & permissions.' },
+                { name: 'password', label: 'Initial password', type: 'password', required: true, minlength: 10, autocomplete: 'new-password', hint: 'At least 10 characters.' },
             ],
             values: { role: 'VIEWER' },
             submitLabel: 'Add user',
             onSubmit: async (v) => {
                 await api('/api/users', { method: 'POST', body: v });
-                toast('User added', 'ok');
+                toast('User added', 'success');
                 users();
             },
         }));
-        content.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
+        $$('[data-edit]', content).forEach((b) => b.addEventListener('click', () => {
             const u = list[Number(b.dataset.edit)];
             const self = u.username === state.user.username;
             formDialog({
@@ -207,24 +347,24 @@ export function render(container, { refreshConfig }) {
                     ...(self ? [] : [
                         { name: 'role', label: 'Role', type: 'select', required: true, options: roles },
                         { name: 'enabled', label: 'Account enabled', type: 'checkbox' },
+                        { name: 'password', label: 'New password', type: 'password', minlength: 10, autocomplete: 'new-password',
+                            hint: 'Leave blank to keep the current password. Changing it signs the user out.' },
                     ]),
-                    { name: 'password', label: 'New password', type: 'password', autocomplete: 'new-password',
-                        hint: self ? 'Use “My account” to change your own password.' : 'Leave blank to keep the current password. Changing it signs the user out.' },
-                ].filter((f) => !(self && f.name === 'password')),
+                ],
                 values: u,
                 onSubmit: async (v) => {
                     await api(`/api/users/${u.id}`, { method: 'PUT', body: v });
-                    toast('User updated', 'ok');
+                    toast('User updated', 'success');
                     users();
                 },
             });
         }));
-        content.querySelectorAll('[data-delete]').forEach((b) => b.addEventListener('click', async () => {
+        $$('[data-delete]', content).forEach((b) => b.addEventListener('click', async () => {
             const u = list[Number(b.dataset.delete)];
-            if (!(await confirmDialog(`Delete user ${u.username}?`))) return;
+            if (!(await confirmDialog(`Delete user ${u.username}? They will no longer be able to sign in.`, 'Delete user', { title: 'Delete user' }))) return;
             try {
                 await api(`/api/users/${u.id}`, { method: 'DELETE' });
-                toast('User deleted', 'ok');
+                toast('User deleted', 'success');
                 users();
             } catch (err) {
                 toast(err.message, 'error');
@@ -232,42 +372,76 @@ export function render(container, { refreshConfig }) {
         }));
     }
 
+    // ---- Roles & permissions ---------------------------------------------------------------
+    function roles() {
+        const yes = `<span class="yes" aria-label="Allowed">${icon('circle-check', { size: 17 })}</span>`;
+        const no = `<span class="no" aria-label="Not allowed">${icon('circle-x', { size: 17 })}</span>`;
+        const rows = [
+            ['View dashboard, live tracking and records', true, true, true],
+            ['View reports and export CSV', true, true, true],
+            ['Add, edit and delete vehicles, drivers, trips', true, true, false],
+            ['Record fuel, expenses and maintenance', true, true, false],
+            ['Start and complete trips, complete services', true, true, false],
+            ['Traccar GPS and general settings', true, false, false],
+            ['Brand colour and company name', true, false, false],
+            ['Add, edit and remove users', true, false, false],
+            ['Change own password and theme', true, true, true],
+        ];
+        content.innerHTML = cardHtml({
+            title: 'Roles & permissions', iconName: 'shield-check',
+            subtitle: `Your role: ${badge(state.user.role)}. Roles are fixed and enforced by the server; an administrator assigns them under Users.`,
+            bodyClass: 'flush',
+            body: `<div class="table-wrap"><table class="data perm-table"><thead><tr><th>Permission</th><th>Admin</th><th>Manager</th><th>Viewer</th></tr></thead>
+              <tbody>${rows.map(([t, a, m, v]) => `<tr><td>${esc(t)}</td><td>${a ? yes : no}</td><td>${m ? yes : no}</td><td>${v ? yes : no}</td></tr>`).join('')}</tbody></table></div>`,
+        });
+    }
+
     // ---- My account ------------------------------------------------------------------------
     function account() {
-        content.innerHTML = `<h2>My account</h2>
-          <dl class="details"><dt>Username</dt><dd>${esc(state.user.username)}</dd>
-            <dt>Name</dt><dd>${esc(state.user.fullName || '—')}</dd><dt>Role</dt><dd>${esc(label(state.user.role))}</dd></dl>
-          <h3>Change password</h3>
-          <form data-form novalidate>
-            <div class="form-grid">
-              <label>Current password<input type="password" name="currentPassword" required autocomplete="current-password"></label>
-              <span></span>
-              <label>New password<input type="password" name="newPassword" required minlength="10" autocomplete="new-password">
-                <span class="hint">At least 10 characters. Your other sessions will be signed out.</span></label>
-              <label>Repeat new password<input type="password" name="repeat" required autocomplete="new-password"></label>
-            </div>
-            <div data-result></div>
-            <div class="form-actions"><button type="submit" class="btn primary">Change password</button></div>
-          </form>`;
+        const u = state.user;
+        content.innerHTML = cardHtml({
+            title: 'Profile', iconName: 'user',
+            body: `<div class="drawer-hero">${avatarHtml(u.fullName || u.username, 'lg')}<div><h3>${esc(u.fullName || u.username)}</h3>
+              <div class="muted">${esc(u.username)}</div><div class="chips">${badge(u.role)}</div></div></div>`,
+        }) + cardHtml({
+            title: 'Change password', iconName: 'key-round', subtitle: 'Your other sessions will be signed out.',
+            body: `<form data-form novalidate>
+              <div class="form-grid">
+                <label class="full"><span class="label">Current password <span class="req">*</span></span><input type="password" name="currentPassword" required autocomplete="current-password"></label>
+                <label><span class="label">New password <span class="req">*</span></span><input type="password" name="newPassword" required minlength="10" autocomplete="new-password">
+                  <span class="hint">At least 10 characters.</span></label>
+                <label><span class="label">Repeat new password <span class="req">*</span></span><input type="password" name="repeat" required autocomplete="new-password"></label>
+              </div>
+              <div data-result></div>
+              <div class="form-actions"><button type="submit" class="btn btn-primary">Change password</button></div>
+            </form>`,
+        });
         const form = $('[data-form]', content);
         const result = $('[data-result]', content);
-        form.addEventListener('submit', async (e) => {
+        form.addEventListener('input', (e) => e.target.removeAttribute('aria-invalid'));
+        form.addEventListener('submit', (e) => {
             e.preventDefault();
+            const bad = form.querySelector(':invalid');
+            if (bad) {
+                bad.setAttribute('aria-invalid', 'true');
+                result.innerHTML = alertHtml('error', bad.name === 'newPassword' && bad.value ? 'The new password must be at least 10 characters.' : 'Fill in all password fields.');
+                bad.focus();
+                return;
+            }
             if (form.newPassword.value !== form.repeat.value) {
-                result.innerHTML = '<div class="alert error">The new passwords do not match.</div>';
+                form.repeat.setAttribute('aria-invalid', 'true');
+                result.innerHTML = alertHtml('error', 'The new passwords do not match.');
                 return;
             }
-            if (!form.checkValidity()) {
-                result.innerHTML = '<div class="alert error">The new password must be at least 10 characters.</div>';
-                return;
-            }
-            try {
-                await api('/api/account/password', { method: 'POST', body: { currentPassword: form.currentPassword.value, newPassword: form.newPassword.value } });
-                form.reset();
-                result.innerHTML = '<div class="alert ok">Password changed.</div>';
-            } catch (err) {
-                result.innerHTML = `<div class="alert error">${esc(err.message)}</div>`;
-            }
+            busy(form.querySelector('[type=submit]'), async () => {
+                try {
+                    await api('/api/account/password', { method: 'POST', body: { currentPassword: form.currentPassword.value, newPassword: form.newPassword.value } });
+                    form.reset();
+                    result.innerHTML = alertHtml('success', 'Password changed.');
+                } catch (err) {
+                    result.innerHTML = alertHtml('error', esc(err.message));
+                }
+            });
         });
     }
 }

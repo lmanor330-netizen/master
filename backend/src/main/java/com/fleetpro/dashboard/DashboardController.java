@@ -47,7 +47,9 @@ public class DashboardController {
             BigDecimal monthExpenseCost, BigDecimal monthMaintenanceCost, BigDecimal monthDistanceKm) {
     }
 
-    public record AppConfig(String currency, boolean demoMode, boolean traccarConfigured) {
+    /** Appearance values let every signed-in user see the company branding an admin chose. */
+    public record AppConfig(String currency, boolean demoMode, boolean traccarConfigured, String companyName,
+            String accentColor) {
     }
 
     @GetMapping("/api/dashboard/summary")
@@ -65,6 +67,7 @@ public class DashboardController {
     @GetMapping("/api/config")
     public AppConfig config() {
         var general = settings.general();
-        return new AppConfig(general.currency(), general.demoMode(), traccar.isConfigured());
+        return new AppConfig(general.currency(), general.demoMode(), traccar.isConfigured(), general.companyName(),
+                general.accentColor());
     }
 }

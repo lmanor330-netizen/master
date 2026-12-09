@@ -34,8 +34,9 @@ public class DriverController {
     @GetMapping
     public PageResponse<DriverResponse> list(@RequestParam(required = false) String q,
             @RequestParam(required = false) DriverStatus status,
-            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
-        return service.list(q, status, page, size);
+            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) String sort) {
+        return service.list(q, status, page, size, sort);
     }
 
     @GetMapping("/options")

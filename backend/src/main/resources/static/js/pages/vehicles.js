@@ -1,65 +1,168 @@
 import { api } from '../api.js';
 import { crudPage } from '../crud.js';
-import { badge, detailsDialog, esc, fmtKm, fmtNumber, label, options, state } from '../ui.js';
-
-export const title = ['Vehicles', 'Register vehicles, link GPS devices and assign drivers'];
+import { hasPosition, locationText, speedText } from '../map.js';
+import { refreshAlerts } from '../shell.js';
+import {
+    $, $$, avatarHtml, badge, demoBadge, detailsDrawer, entityHtml, esc, fmtAgo, fmtKm, fmtNumber, formDialog, icon, kpiHtml, label, options, setKpi, state, toast,
+} from '../ui.js';
+import { kpiRow, liveByVehicle, loadSummary, pageHead } from './common.js';
 
 const TYPES = ['TRUCK', 'TRAILER', 'TANKER', 'VAN', 'PICKUP', 'CAR', 'BUS', 'OTHER'];
 const FUELS = ['DIESEL', 'PETROL', 'CNG', 'LPG', 'ELECTRIC', 'OTHER'];
 const STATUSES = ['ACTIVE', 'IN_MAINTENANCE', 'INACTIVE'];
 
-export function render(container) {
-    let live = new Map();
-    // Live GPS status per vehicle (best effort; the list works without it).
-    api('/api/live').then((snapshot) => {
-        live = new Map(snapshot.vehicles.filter((v) => v.vehicleId).map((v) => [v.vehicleId, { ...v, source: snapshot.source }]));
-        page.reload();
-    }).catch(() => {});
+/** Request body from a vehicle response (for quick actions that change one field). */
+const toRequest = (v, changes = {}) => ({
+    registrationNumber: v.registrationNumber, name: v.name, vehicleType: v.vehicleType, make: v.make, model: v.model,
+    manufactureYear: v.manufactureYear, fuelType: v.fuelType, capacityTonnes: v.capacityTonnes, odometerKm: v.odometerKm,
+    traccarDeviceId: v.traccarDeviceId, driverId: v.driver?.id ?? null, status: v.status, notes: v.notes, ...changes,
+});
+
+export function render(container, { meta }) {
+    let live = { source: null, map: new Map() };
 
     const gpsCell = (v) => {
         if (!v.traccarDeviceId) return '<span class="muted">Not linked</span>';
-        const l = live.get(v.id);
-        const status = l ? `${badge(l.status)}${l.source === 'DEMO' ? '<span class="demo-tag">DEMO</span>' : ''}` : '';
-        return `#${esc(v.traccarDeviceId)} ${status}`;
+        const l = live.map.get(v.id);
+        if (!l) return `<span class="tag">#${esc(v.traccarDeviceId)}</span>`;
+        return `${badge(l.status)}${live.source === 'DEMO' ? demoBadge() : ''}<div class="entity-sub">${esc(l.status === 'MOVING' ? speedText(l) : `Updated ${fmtAgo(l.lastUpdate)}`)}</div>`;
     };
 
+    const summaryKpis = kpiRow([
+        kpiHtml({ label: 'Total vehicles', key: 'total', iconName: 'truck', tone: 'info', loading: true, button: true }),
+        kpiHtml({ label: 'Active', key: 'active', iconName: 'circle-check', tone: 'success', loading: true, button: true }),
+        kpiHtml({ label: 'In maintenance', key: 'maint', iconName: 'wrench', tone: 'warning', loading: true, button: true }),
+        kpiHtml({ label: 'GPS linked', key: 'gps', iconName: 'satellite', tone: 'violet', loading: true, button: true }),
+        kpiHtml({ label: 'Driver assigned', key: 'driver', iconName: 'users', tone: 'neutral', loading: true }),
+    ], 'data-summary');
+
     const page = crudPage(container, {
+        before: pageHead(meta) + summaryKpis,
         endpoint: '/api/vehicles',
         singular: 'vehicle',
         plural: 'vehicles',
-        searchPlaceholder: 'Registration, name, make, model…',
+        emptyIcon: 'truck',
+        searchPlaceholder: 'Search registration, name, make, model…',
+        defaultSort: 'registrationNumber,asc',
         filters: [
             { name: 'status', label: 'Status', options: options(STATUSES) },
             { name: 'type', label: 'Type', options: options(TYPES) },
             { name: 'hasGps', label: 'GPS', options: [{ value: 'true', label: 'Linked' }, { value: 'false', label: 'Not linked' }] },
         ],
         columns: [
-            { label: 'Vehicle Number', render: (v) => `<strong>${esc(v.registrationNumber)}</strong>${v.name ? `<br><small class="muted">${esc(v.name)}</small>` : ''}` },
-            { label: 'Type', render: (v) => `${esc(label(v.vehicleType))}${v.make || v.model ? `<br><small class="muted">${esc([v.make, v.model].filter(Boolean).join(' '))}</small>` : ''}` },
-            { label: 'Driver', render: (v) => esc(v.driver?.name || '—') },
-            { label: 'GPS device', render: gpsCell },
-            { label: 'Odometer', render: (v) => fmtKm(v.odometerKm), className: 'num' },
-            { label: 'Status', render: (v) => badge(v.status) },
+            { label: 'Vehicle', sort: 'registrationNumber', render: (v) => entityHtml({ title: esc(v.registrationNumber), sub: esc(v.name || ''), iconName: 'truck' }) },
+            { label: 'Type', sort: 'type', render: (v) => `${esc(label(v.vehicleType))}<div class="entity-sub">${esc([v.make, v.model].filter(Boolean).join(' ') || label(v.fuelType))}</div>` },
+            { label: 'Driver', render: (v) => (v.driver ? entityHtml({ title: esc(v.driver.name), sub: esc(v.driver.phone || ''), avatar: v.driver.name }) : '<span class="muted">Unassigned</span>') },
+            { label: 'GPS', render: gpsCell },
+            { label: 'Odometer', sort: 'odometer', className: 'num', render: (v) => fmtKm(v.odometerKm) },
+            { label: 'Status', sort: 'status', render: (v) => badge(v.status) },
         ],
+        rowActions: (v) => (v.driver ? [] : [{ label: 'Assign', iconName: 'user-plus', onClick: (item, reload) => assignDriver(item, reload) }]),
         fields: vehicleFields,
         toForm: (v) => ({ ...v, driverId: v.driver?.id ?? null }),
         defaults: () => ({ vehicleType: 'TRUCK', fuelType: 'DIESEL', status: 'ACTIVE' }),
-        view: (v) => detailsDialog(v.registrationNumber, [
-            ['Registration', esc(v.registrationNumber)],
-            ['Name', esc(v.name)],
-            ['Type', esc(label(v.vehicleType))],
-            ['Make / model', esc([v.make, v.model].filter(Boolean).join(' '))],
-            ['Year', esc(v.manufactureYear)],
-            ['Fuel', esc(label(v.fuelType))],
-            ['Capacity', v.capacityTonnes === null ? null : `${fmtNumber(v.capacityTonnes, 1)} t`],
-            ['Odometer', fmtKm(v.odometerKm)],
-            ['Driver', esc(v.driver ? `${v.driver.name}${v.driver.phone ? ` (${v.driver.phone})` : ''}` : '')],
-            ['GPS device', gpsCell(v)],
-            ['Status', badge(v.status)],
-            ['Notes', esc(v.notes)],
-        ]),
+        onChange: () => { loadKpis(); refreshAlerts(); },
+        view: (v, { edit, remove, canEdit, reload }) => {
+            const l = live.map.get(v.id);
+            const gpsRows = v.traccarDeviceId ? [
+                ['Device', `<span class="tag">#${esc(v.traccarDeviceId)}</span>`],
+                ['Live status', l ? `${badge(l.status)}${live.source === 'DEMO' ? demoBadge() : ''}` : '<span class="muted">No live data</span>'],
+                ['Speed', l ? esc(speedText(l)) : null],
+                ['Location', l ? esc(locationText(l)) : null],
+                ['Last update', l?.lastUpdate ? esc(fmtAgo(l.lastUpdate)) : null],
+            ] : [['Device', '<span class="muted">No GPS device linked. Edit the vehicle to link a Traccar device.</span>']];
+            const actions = [];
+            if (l && hasPosition(l)) actions.push({ label: 'Show on map', iconName: 'map-pin', onClick: () => { window.location.hash = `#/live?vehicle=${v.id}`; } });
+            if (canEdit) {
+                actions.push({ label: v.driver ? 'Change driver' : 'Assign driver', iconName: 'user-plus', onClick: () => assignDriver(v, reload) });
+                actions.push({ label: 'Edit', iconName: 'pencil', tone: 'primary', onClick: edit });
+                actions.push({ label: 'Delete', iconName: 'trash-2', tone: 'danger', onClick: remove });
+            }
+            return detailsDrawerFor(v, gpsRows, actions);
+        },
+    });
+
+    async function assignDriver(v, reload) {
+        const [drivers, vehicles] = await Promise.all([api('/api/drivers/options'), api('/api/vehicles/options')]);
+        const assigned = new Map(vehicles.filter((x) => x.driverId && x.id !== v.id).map((x) => [x.driverId, x.registrationNumber]));
+        formDialog({
+            title: `Assign driver · ${v.registrationNumber}`,
+            submitLabel: 'Save assignment',
+            fields: [{
+                name: 'driverId', label: 'Driver', type: 'select', numeric: true, blankLabel: '— No driver —', full: true,
+                options: drivers.map((d) => ({ value: d.id, label: `${d.name}${assigned.has(d.id) ? ` — currently on ${assigned.get(d.id)}` : ''}${d.status !== 'ACTIVE' ? ` (${label(d.status).toLowerCase()})` : ''}` })),
+                hint: 'Choosing a driver who is on another vehicle moves them to this one.',
+            }],
+            values: { driverId: v.driver?.id ?? null },
+            onSubmit: async ({ driverId }) => {
+                await api(`/api/vehicles/${v.id}`, { method: 'PUT', body: toRequest(v, { driverId }) });
+                toast(driverId ? 'Driver assigned' : 'Driver unassigned', 'success');
+                reload();
+                loadKpis();
+            },
+        });
+    }
+
+    const kpiRoot = $('[data-summary]', container);
+    async function loadKpis() {
+        try {
+            const { vehicles: s } = await loadSummary();
+            const pct = (n) => (s.total ? `${Math.round((n / s.total) * 100)}% of fleet` : 'No vehicles yet');
+            setKpi(kpiRoot, 'total', fmtNumber(s.total), `${fmtNumber(s.inactive)} inactive`);
+            setKpi(kpiRoot, 'active', fmtNumber(s.active), pct(s.active));
+            setKpi(kpiRoot, 'maint', fmtNumber(s.inMaintenance), pct(s.inMaintenance));
+            setKpi(kpiRoot, 'gps', fmtNumber(s.gpsLinked), s.total ? `${fmtNumber(s.total - s.gpsLinked)} without GPS` : 'Link Traccar devices');
+            setKpi(kpiRoot, 'driver', fmtNumber(s.withDriver), s.total ? `${fmtNumber(s.total - s.withDriver)} unassigned` : '—');
+        } catch {
+            $$('[data-kpi] [data-value]', kpiRoot).forEach((el) => { el.textContent = '—'; });
+            $$('[data-kpi] [data-sub]', kpiRoot).forEach((el) => { el.textContent = 'Unavailable'; });
+        }
+    }
+    // KPI cards double as quick filters
+    const quick = {
+        total: { status: '', hasGps: '', type: '' }, active: { status: 'ACTIVE' }, maint: { status: 'IN_MAINTENANCE' }, gps: { hasGps: 'true' },
+    };
+    kpiRoot.addEventListener('click', (e) => {
+        const k = e.target.closest('[data-kpi]')?.dataset.kpi;
+        if (quick[k]) page.setFilters(quick[k]);
+    });
+
+    loadKpis();
+    liveByVehicle().then((l) => {
+        live = l;
+        page.reload();
     });
     return () => page.destroy();
+}
+
+function detailsDrawerFor(v, gpsRows, actions) {
+    detailsDrawer({
+        title: 'Vehicle details',
+        hero: {
+            lead: `<span class="entity-icon lg">${icon('truck')}</span>`,
+            title: esc(v.registrationNumber),
+            sub: esc([v.name, label(v.vehicleType), [v.make, v.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
+            badges: badge(v.status),
+        },
+        sections: [
+            { title: 'Vehicle', rows: [
+                ['Registration', esc(v.registrationNumber)],
+                ['Name / fleet no.', esc(v.name)],
+                ['Type', esc(label(v.vehicleType))],
+                ['Make / model', esc([v.make, v.model].filter(Boolean).join(' '))],
+                ['Year', esc(v.manufactureYear)],
+                ['Fuel', esc(label(v.fuelType))],
+                ['Capacity', v.capacityTonnes === null ? null : `${fmtNumber(v.capacityTonnes, 1)} t`],
+                ['Odometer', fmtKm(v.odometerKm)],
+            ] },
+            { title: 'Driver', rows: [
+                ['Assigned driver', v.driver ? `<div class="entity">${avatarHtml(v.driver.name)}<div class="entity-text"><span class="entity-title">${esc(v.driver.name)}</span><span class="entity-sub">${esc(v.driver.phone || '')}</span></div></div>` : '<span class="muted">Unassigned</span>'],
+            ] },
+            { title: 'GPS tracking', rows: gpsRows },
+            { title: 'Notes', rows: [['Notes', esc(v.notes)]] },
+        ],
+        actions,
+    });
 }
 
 async function vehicleFields(vehicle) {
@@ -96,6 +199,7 @@ async function vehicleFields(vehicle) {
         }
     }
     return [
+        { type: 'section', label: 'Vehicle' },
         { name: 'registrationNumber', label: 'Registration number', required: true, maxlength: 30, placeholder: 'TN 01 AB 1234' },
         { name: 'name', label: 'Name / fleet number', maxlength: 100 },
         { name: 'vehicleType', label: 'Type', type: 'select', required: true, options: options(TYPES) },
@@ -105,9 +209,10 @@ async function vehicleFields(vehicle) {
         { name: 'manufactureYear', label: 'Year', type: 'number', min: 1950, max: 2100, step: 1 },
         { name: 'capacityTonnes', label: 'Capacity (tonnes)', type: 'number', min: 0, step: '0.01' },
         { name: 'odometerKm', label: 'Odometer (km)', type: 'number', min: 0, step: '0.1', hint: 'Updated automatically from trips, fuel and services.' },
+        { name: 'status', label: 'Status', type: 'select', required: true, options: options(STATUSES) },
+        { type: 'section', label: 'Assignment & GPS' },
         deviceField,
         { name: 'driverId', label: 'Assigned driver', type: 'select', numeric: true, options: driverOptions, blankLabel: '— No driver —' },
-        { name: 'status', label: 'Status', type: 'select', required: true, options: options(STATUSES) },
         { name: 'notes', label: 'Notes', type: 'textarea', maxlength: 1000 },
     ];
 }

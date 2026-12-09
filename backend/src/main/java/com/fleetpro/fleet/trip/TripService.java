@@ -1,5 +1,6 @@
 package com.fleetpro.fleet.trip;
 
+import java.util.Map;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -14,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fleetpro.common.BadRequestException;
 import com.fleetpro.common.NotFoundException;
 import com.fleetpro.common.PageResponse;
+import com.fleetpro.common.Sorting;
 import com.fleetpro.common.Specs;
 import com.fleetpro.common.Text;
 import com.fleetpro.fleet.Refs.DriverRef;
@@ -31,6 +33,11 @@ import jakarta.validation.constraints.Size;
 @Service
 @Transactional
 public class TripService {
+
+    /** Client sort keys for the list endpoint, mapped to entity properties. */
+    static final Map<String, String> SORTS = Map.of("id", "id", "vehicle", "vehicle.registrationNumber",
+            "source", "source", "destination", "destination", "plannedStart", "plannedStart", "actualStart", "actualStart",
+            "distance", "distanceKm", "status", "status", "revenue", "revenue");
 
     private final TripRepository trips;
     private final VehicleService vehicles;
@@ -67,11 +74,11 @@ public class TripService {
 
     @Transactional(readOnly = true)
     public PageResponse<TripResponse> list(String q, TripStatus status, Long vehicleId, Long driverId,
-            LocalDate from, LocalDate to, Integer page, Integer size) {
+            LocalDate from, LocalDate to, Integer page, Integer size, String sort) {
         var spec = Specs.<Trip>all(Specs.search(q, "source", "destination", "cargo", "vehicle.registrationNumber"),
                 Specs.equal("status", status), Specs.equal("vehicle.id", vehicleId), Specs.equal("driver.id", driverId),
                 startedBetween(from, to));
-        return PageResponse.of(trips.findAll(spec, PageResponse.request(page, size, Sort.by(Sort.Direction.DESC, "id"))),
+        return PageResponse.of(trips.findAll(spec, PageResponse.request(page, size, Sorting.parse(sort, SORTS, Sort.by(Sort.Direction.DESC, "id")))),
                 TripService::toResponse);
     }
 

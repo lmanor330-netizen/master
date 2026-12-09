@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fleetpro.common.BadRequestException;
 import com.fleetpro.common.NotFoundException;
 import com.fleetpro.common.PageResponse;
+import com.fleetpro.common.Sorting;
 import com.fleetpro.common.Specs;
 import com.fleetpro.common.Text;
 import com.fleetpro.fleet.Refs.VehicleRef;
@@ -28,6 +30,11 @@ import jakarta.validation.constraints.Size;
 @Service
 @Transactional
 public class MaintenanceService {
+
+    /** Client sort keys for the list endpoint, mapped to entity properties. */
+    static final Map<String, String> SORTS = Map.of("id", "id", "vehicle", "vehicle.registrationNumber",
+            "serviceType", "serviceType", "scheduledDate", "scheduledDate", "completedDate", "completedDate",
+            "cost", "cost", "status", "status");
 
     /** A service is "due soon" when within this many kilometres of the next-service odometer. */
     static final BigDecimal DUE_SOON_KM = new BigDecimal("1000");
@@ -71,12 +78,12 @@ public class MaintenanceService {
 
     @Transactional(readOnly = true)
     public PageResponse<MaintenanceResponse> list(String q, Long vehicleId, MaintenanceStatus status,
-            ServiceType serviceType, LocalDate from, LocalDate to, Integer page, Integer size) {
+            ServiceType serviceType, LocalDate from, LocalDate to, Integer page, Integer size, String sort) {
         var spec = Specs.<MaintenanceRecord>all(Specs.search(q, "description", "vendor", "vehicle.registrationNumber"),
                 Specs.equal("vehicle.id", vehicleId), Specs.equal("status", status),
                 Specs.equal("serviceType", serviceType), serviceDateBetween(from, to));
-        var sort = Sort.by(Sort.Order.desc("id"));
-        return PageResponse.of(records.findAll(spec, PageResponse.request(page, size, sort)), MaintenanceService::toResponse);
+        var order = Sorting.parse(sort, SORTS, Sort.by(Sort.Order.desc("id")));
+        return PageResponse.of(records.findAll(spec, PageResponse.request(page, size, order)), MaintenanceService::toResponse);
     }
 
     private static org.springframework.data.jpa.domain.Specification<MaintenanceRecord> serviceDateBetween(

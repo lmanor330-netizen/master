@@ -3,6 +3,7 @@ package com.fleetpro.fleet.vehicle;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -13,6 +14,7 @@ import com.fleetpro.common.BadRequestException;
 import com.fleetpro.common.ConflictException;
 import com.fleetpro.common.NotFoundException;
 import com.fleetpro.common.PageResponse;
+import com.fleetpro.common.Sorting;
 import com.fleetpro.common.Specs;
 import com.fleetpro.common.Text;
 import com.fleetpro.fleet.Refs.DriverRef;
@@ -31,6 +33,10 @@ import jakarta.validation.constraints.Size;
 @Service
 @Transactional
 public class VehicleService {
+
+    /** Client sort keys for the list endpoint, mapped to entity properties. */
+    static final Map<String, String> SORTS = Map.of("registrationNumber", "registrationNumber", "name", "name",
+            "type", "vehicleType", "odometer", "odometerKm", "status", "status", "make", "make");
 
     private final VehicleRepository vehicles;
     private final DriverRepository drivers;
@@ -69,13 +75,13 @@ public class VehicleService {
 
     @Transactional(readOnly = true)
     public PageResponse<VehicleResponse> list(String q, VehicleStatus status, VehicleType type, Boolean hasGps,
-            Integer page, Integer size) {
+            Integer page, Integer size, String sort) {
         Specification<Vehicle> gps = hasGps == null ? null
                 : (root, cq, cb) -> hasGps ? cb.isNotNull(root.get("traccarDeviceId"))
                         : cb.isNull(root.get("traccarDeviceId"));
         var spec = Specs.<Vehicle>all(Specs.search(q, "registrationNumber", "name", "make", "model"),
                 Specs.equal("status", status), Specs.equal("vehicleType", type), gps);
-        return PageResponse.of(vehicles.findAll(spec, PageResponse.request(page, size, Sort.by("registrationNumber"))),
+        return PageResponse.of(vehicles.findAll(spec, PageResponse.request(page, size, Sorting.parse(sort, SORTS, Sort.by("registrationNumber")))),
                 VehicleService::toResponse);
     }
 
