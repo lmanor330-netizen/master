@@ -19,7 +19,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-/** User administration (ADMIN only, enforced in SecurityConfig). Password hashes are never returned. */
+/** User administration (USERS_MANAGE, enforced in SecurityConfig; scoped to the session's organization). Password hashes are never returned. */
 @RestController
 @RequestMapping("/api/users")
 public class UserController {
@@ -31,10 +31,11 @@ public class UserController {
     }
 
     public record CreateUser(@NotBlank @Size(max = 100) String username, @Size(max = 150) String fullName,
-            @NotNull Role role, @NotBlank String password) {
+            @Size(max = 150) String email, @NotNull Role role, @NotBlank String password) {
     }
 
-    public record UpdateUser(@Size(max = 150) String fullName, Role role, Boolean enabled, String password) {
+    public record UpdateUser(@Size(max = 150) String fullName, @Size(max = 150) String email, Role role,
+            Boolean enabled, String password) {
     }
 
     @GetMapping
@@ -44,13 +45,14 @@ public class UserController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public UserService.UserView create(@Valid @RequestBody CreateUser body) {
-        return userService.create(body.username(), body.fullName(), body.role(), body.password());
+    public UserService.UserView create(@Valid @RequestBody CreateUser body, Authentication auth) {
+        return userService.create(body.username(), body.fullName(), body.email(), body.role(), body.password(),
+                auth.getName());
     }
 
     @PutMapping("/{id}")
     public UserService.UserView update(@PathVariable long id, @Valid @RequestBody UpdateUser body, Authentication auth) {
-        return userService.update(id, body.fullName(), body.role(), body.enabled(), body.password(), auth.getName());
+        return userService.update(id, body.fullName(), body.email(), body.role(), body.enabled(), body.password(), auth.getName());
     }
 
     @DeleteMapping("/{id}")

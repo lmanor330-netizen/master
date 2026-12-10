@@ -285,7 +285,6 @@ public class GpsDeviceService {
             boolean restored = device != null;
             if (device == null) {
                 device = new GpsDevice();
-                device.setOrganizationId(org());
                 device.setCreatedBy(actor);
             }
             String previousStatus = restored ? device.getRegistrationStatus().name() : null;

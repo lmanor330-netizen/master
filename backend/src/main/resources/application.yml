@@ -91,6 +91,13 @@ fleetpro:
     auto-sync: ${GPS_AUTO_SYNC:true}
     sync-interval: ${GPS_SYNC_INTERVAL:2m}
     stale-after: ${GPS_STALE_AFTER:30m}
+  traccar:
+    # TRACCAR_URL/EMAIL/PASSWORD apply to this organization only; other companies connect their own GPS server
+    # in Settings. Prevents one company's GPS account from being shared with every other company.
+    environment-organization: ${FLEETPRO_TRACCAR_ENVIRONMENT_ORGANIZATION:1}
+    # GPS server URLs entered in Settings may not point at private or internal addresses unless this is true
+    # (self-hosted Traccar on the same private network).
+    allow-private-hosts: ${FLEETPRO_TRACCAR_ALLOW_PRIVATE_HOSTS:false}
 
 logging:
   level:

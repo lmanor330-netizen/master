@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fleetpro.config.ApiSecurityProperties;
 
 /**
- * Creates the first administrator from {@code FLEETPRO_API_USERNAME} / {@code FLEETPRO_API_PASSWORD}
+ * Creates the first (platform) administrator from {@code FLEETPRO_API_USERNAME} / {@code FLEETPRO_API_PASSWORD}
  * when the user table is empty. With {@code FLEETPRO_RESET_ADMIN_PASSWORD=true} it instead resets that
  * account's password, re-enables it and makes it an administrator (account recovery); remove the flag
  * afterwards. Credentials are never logged.
@@ -54,15 +54,25 @@ public class AdminBootstrap implements ApplicationRunner {
                     PasswordPolicy.MIN_LENGTH);
         }
         if (users.count() == 0) {
-            users.save(new AppUser(username, "Administrator", passwordEncoder.encode(admin.password()), Role.ADMIN));
-            log.info("Created initial administrator account from FLEETPRO_API_USERNAME.");
+            users.save(new AppUser(username, "Administrator", passwordEncoder.encode(admin.password()),
+                    Role.SUPER_ADMIN, 1L));
+            log.info("Created initial platform administrator account from FLEETPRO_API_USERNAME.");
             return;
+        }
+        if (users.countByRoleAndEnabledTrue(Role.SUPER_ADMIN) == 0) {
+            // Upgrade from a single-company installation: the configured administrator operates the platform.
+            users.findByUsernameIgnoreCase(username).filter(u -> u.getRole() == Role.ADMIN).ifPresent(u -> {
+                u.setRole(Role.SUPER_ADMIN);
+                u.invalidateSessions();
+                users.save(u);
+                log.info("Promoted the FLEETPRO_API_USERNAME administrator to platform administrator.");
+            });
         }
         if (resetPassword) {
             AppUser user = users.findByUsernameIgnoreCase(username)
-                    .orElseGet(() -> new AppUser(username, "Administrator", "", Role.ADMIN));
+                    .orElseGet(() -> new AppUser(username, "Administrator", "", Role.SUPER_ADMIN, 1L));
             user.setPasswordHash(passwordEncoder.encode(admin.password()));
-            user.setRole(Role.ADMIN);
+            user.setRole(Role.SUPER_ADMIN);
             user.setEnabled(true);
             user.invalidateSessions();
             users.save(user);

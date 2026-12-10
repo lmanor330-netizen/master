@@ -2,7 +2,13 @@ package com.fleetpro.settings;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.springframework.beans.factory.annotation.Value;
+
+import com.fleetpro.tenant.TenantContext;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,46 +52,66 @@ public class TraccarSettingsService {
     private record Effective(Source source, TraccarProperties properties, String problem) {
     }
 
+    /** Connection and its origin for one organization; rebuilt only after that organization's settings change. */
+    private record State(TraccarClient.Connection connection, Effective effective) {
+    }
+
     private final SettingsService settings;
     private final SecretCipher cipher;
     private final TraccarProperties environment;
-    private volatile TraccarClient.Connection connection;
-    private volatile Effective effective;
+    private final TraccarUrlGuard urlGuard;
+    private final long environmentOrganization;
+    private final Map<Long, State> states = new ConcurrentHashMap<>();
+    private final State noOrganization;
 
-    public TraccarSettingsService(SettingsService settings, SecretCipher cipher, TraccarProperties environment) {
+    public TraccarSettingsService(SettingsService settings, SecretCipher cipher, TraccarProperties environment,
+            TraccarUrlGuard urlGuard,
+            @Value("${fleetpro.traccar.environment-organization:1}") long environmentOrganization) {
         this.settings = settings;
         this.cipher = cipher;
         this.environment = environment;
+        this.urlGuard = urlGuard;
+        this.environmentOrganization = environmentOrganization;
+        this.noOrganization = noOrganization();
     }
 
-    /** Current connection for {@link TraccarClient}; rebuilt only after settings change. */
+    /**
+     * Connection of the current organization for {@link TraccarClient}. Each organization uses the server saved in
+     * its own settings. The {@code TRACCAR_*} environment variables apply only to one organization
+     * ({@code fleetpro.traccar.environment-organization}, the original company), so two companies can never share
+     * a GPS server account by accident.
+     */
     public TraccarClient.Connection connection() {
-        TraccarClient.Connection current = connection;
-        if (current == null) {
-            synchronized (this) {
-                current = connection;
-                if (current == null) {
-                    Effective e = resolve();
-                    current = new TraccarClient.Connection(build(e.properties()), e.properties());
-                    connection = current;
-                    effective = e;
-                    log.info("Traccar connection source: {} ({})", e.source(), e.properties());
-                }
-            }
+        return state().connection();
+    }
+
+    private State state() {
+        long org = TenantContext.current();
+        if (org <= 0) {
+            return noOrganization;
         }
-        return current;
+        return states.computeIfAbsent(org, id -> {
+            Effective e = resolve(id);
+            log.info("Traccar connection source for organization {}: {} ({})", id, e.source(), e.properties());
+            return new State(new TraccarClient.Connection(build(e.properties()), e.properties()), e);
+        });
+    }
+
+    private State noOrganization() {
+        TraccarProperties none = new TraccarProperties(null, null, null, environment.connectTimeout(),
+                environment.readTimeout());
+        return new State(new TraccarClient.Connection(build(none), none), new Effective(Source.NONE, none, null));
     }
 
     @Transactional(readOnly = true)
     public TraccarSettingsView view() {
-        connection();
-        Effective e = effective;
+        Effective e = state().effective();
         TraccarProperties p = e.properties();
         boolean passwordSet = e.source() == Source.DATABASE
                 ? settings.get(PASSWORD).isPresent()
                 : p.password() != null;
         return new TraccarSettingsView(e.source(), p.url(), p.email(), passwordSet, cipher.isAvailable(),
-                environment.isConfigured(), e.problem());
+                environmentApplies(), e.problem());
     }
 
     /**
@@ -159,20 +185,26 @@ public class TraccarSettingsService {
             if (current.password() == null || !Objects.equals(current.url(), normalized)) {
                 throw new BadRequestException("Enter the Traccar password (required when the URL changes)");
             }
-            if (forSave && effective.source() != Source.DATABASE) {
+            if (forSave && state().effective().source() != Source.DATABASE) {
                 throw new BadRequestException("Enter the Traccar password to save these settings");
             }
             effectivePassword = current.password();
         }
         try {
-            return new TraccarProperties(url, email, effectivePassword, environment.connectTimeout(),
-                    environment.readTimeout());
+            TraccarProperties candidate = new TraccarProperties(url, email, effectivePassword,
+                    environment.connectTimeout(), environment.readTimeout());
+            urlGuard.check(candidate.url());
+            return candidate;
         } catch (IllegalArgumentException e) {
             throw new BadRequestException(e.getMessage()); // messages never echo the URL or credentials
         }
     }
 
-    private Effective resolve() {
+    private boolean environmentApplies() {
+        return environment.isConfigured() && TenantContext.current() == environmentOrganization;
+    }
+
+    private Effective resolve(long organizationId) {
         Optional<String> url = settings.get(URL);
         if (url.isPresent()) {
             try {
@@ -187,15 +219,15 @@ public class TraccarSettingsService {
                                 + "Enter the password again.");
             }
         }
-        if (environment.isConfigured()) {
+        if (environment.isConfigured() && organizationId == environmentOrganization) {
             return new Effective(Source.ENVIRONMENT, environment, null);
         }
-        return new Effective(Source.NONE, environment, null);
+        return new Effective(Source.NONE, new TraccarProperties(null, null, null, environment.connectTimeout(),
+                environment.readTimeout()), null);
     }
 
-    private synchronized void reset() {
-        connection = null;
-        effective = null;
+    private void reset() {
+        states.remove(TenantContext.current());
     }
 
     private static RestClient build(TraccarProperties properties) {

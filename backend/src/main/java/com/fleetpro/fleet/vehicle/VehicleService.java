@@ -207,7 +207,6 @@ public class VehicleService {
             return existing;
         }
         GpsDevice d = new GpsDevice();
-        d.setOrganizationId(organization.currentOrganizationId());
         d.setName(vehicle.getRegistrationNumber());
         d.setTraccarDeviceId(traccarDeviceId);
         d.setRegistrationStatus(RegistrationStatus.REGISTERED);

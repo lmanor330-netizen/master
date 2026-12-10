@@ -24,8 +24,17 @@ public class DatabaseUserDetailsService implements UserDetailsService {
                 .orElseThrow(() -> new UsernameNotFoundException("Unknown user"));
         return User.withUsername(user.getUsername())
                 .password(user.getPasswordHash())
-                .roles(user.getRole().name())
+                .authorities(authorities(user.getRole()))
                 .disabled(!user.isEnabled())
                 .build();
+    }
+
+    /** {@code ROLE_<role>} plus one {@code PERM_<permission>} per permission of the role. */
+    public static java.util.List<org.springframework.security.core.GrantedAuthority> authorities(Role role) {
+        java.util.List<org.springframework.security.core.GrantedAuthority> list = new java.util.ArrayList<>();
+        list.add(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_" + role.name()));
+        role.permissions().forEach(p -> list.add(
+                new org.springframework.security.core.authority.SimpleGrantedAuthority(p.authority())));
+        return list;
     }
 }

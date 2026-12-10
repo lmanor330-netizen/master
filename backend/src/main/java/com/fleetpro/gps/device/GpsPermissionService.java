@@ -26,14 +26,15 @@ public class GpsPermissionService {
     }
 
     private final TraccarClient traccar;
-    private volatile Capability cached;
+    /** Last capability check per organization. */
+    private final java.util.Map<Long, Capability> cached = new java.util.concurrent.ConcurrentHashMap<>();
 
     public GpsPermissionService(TraccarClient traccar) {
         this.traccar = traccar;
     }
 
     public Capability capability() {
-        Capability c = cached;
+        Capability c = cached.get(com.fleetpro.tenant.TenantContext.current());
         if (c != null && c.checkedAt().plus(TTL).isAfter(Instant.now())) {
             return c;
         }
@@ -41,7 +42,12 @@ public class GpsPermissionService {
     }
 
     public void invalidate() {
-        cached = null;
+        long org = com.fleetpro.tenant.TenantContext.current();
+        if (org > 0) {
+            cached.remove(org);
+        } else {
+            cached.clear();
+        }
     }
 
     public synchronized Capability check() {
@@ -64,7 +70,10 @@ public class GpsPermissionService {
                         Instant.now());
             }
         }
-        cached = result;
+        long org = com.fleetpro.tenant.TenantContext.current();
+        if (org > 0) {
+            cached.put(org, result);
+        }
         return result;
     }
 

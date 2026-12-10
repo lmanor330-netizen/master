@@ -91,7 +91,8 @@ class TraccarSettingsIntegrationTest {
     void savedPasswordIsEncryptedNeverReturnedAndNotReusableForAnotherUrl() throws Exception {
         saveWorkingSettings();
 
-        String stored = settings.findById(TraccarSettingsService.PASSWORD).orElseThrow().getValue();
+        String stored = com.fleetpro.tenant.TenantContext.runAs(1L,
+                () -> settings.findByKey(TraccarSettingsService.PASSWORD).orElseThrow().getValue());
         assertThat(stored).startsWith("v1:").doesNotContain(FakeTraccar.PASSWORD);
 
         mvc.perform(get("/api/settings/traccar").session(admin))

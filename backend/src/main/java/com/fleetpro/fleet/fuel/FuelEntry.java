@@ -3,7 +3,7 @@ package com.fleetpro.fleet.fuel;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-import com.fleetpro.common.BaseEntity;
+import com.fleetpro.tenant.TenantEntity;
 import com.fleetpro.fleet.driver.Driver;
 import com.fleetpro.fleet.vehicle.Vehicle;
 
@@ -16,7 +16,7 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "fuel_entry")
-public class FuelEntry extends BaseEntity {
+public class FuelEntry extends TenantEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "vehicle_id", nullable = false)

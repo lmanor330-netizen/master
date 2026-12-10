@@ -10,11 +10,19 @@ import jakarta.persistence.Table;
 
 /** One key/value setting. Secret values are stored encrypted by {@link SecretCipher}. */
 @Entity
-@Table(name = "app_setting")
+@Table(name = "org_setting")
 public class AppSetting {
 
     @Id
-    @Column(name = "setting_key", length = 100)
+    @jakarta.persistence.GeneratedValue(strategy = jakarta.persistence.GenerationType.IDENTITY)
+    private Long id;
+
+    /** Settings belong to one organization; filled and filtered by Hibernate (see TenantContext). */
+    @org.hibernate.annotations.TenantId
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private Long organizationId;
+
+    @Column(name = "setting_key", length = 100, nullable = false)
     private String key;
 
     @Column(name = "setting_value", length = 4000)

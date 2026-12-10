@@ -158,7 +158,7 @@ public class GpsDeviceController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable long id, @RequestParam(defaultValue = "false") boolean removeFromServer,
             Authentication auth) {
-        if (removeFromServer && auth.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals("ROLE_ADMIN"))) {
+        if (removeFromServer && auth.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals(com.fleetpro.auth.Permission.SETTINGS_MANAGE.authority()))) {
             throw new AccessDeniedException("Only administrators can delete devices from the GPS server");
         }
         service.delete(id, removeFromServer, auth.getName());

@@ -2,7 +2,7 @@ package com.fleetpro.fleet.driver;
 
 import java.time.LocalDate;
 
-import com.fleetpro.common.BaseEntity;
+import com.fleetpro.tenant.TenantEntity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -12,7 +12,7 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "driver")
-public class Driver extends BaseEntity {
+public class Driver extends TenantEntity {
 
     @Column(nullable = false, length = 150)
     private String name;

@@ -56,8 +56,11 @@ class AuthSecurityIntegrationTest {
                         .param("username", "ROOT-ADMIN").param("password", "root-admin-password-1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("root-admin"))
-                .andExpect(jsonPath("$.role").value("ADMIN"))
+                // The first account created from the environment operates the platform.
+                .andExpect(jsonPath("$.role").value("SUPER_ADMIN"))
                 .andExpect(jsonPath("$.admin").value(true))
+                .andExpect(jsonPath("$.superAdmin").value(true))
+                .andExpect(jsonPath("$.organizationId").value(1))
                 .andExpect(content().string(not(containsString("password"))));
 
         MockHttpSession session = admin();

@@ -37,7 +37,19 @@ public class AuthController {
 
     @GetMapping("/api/auth/me")
     public CurrentUser me(Authentication authentication) {
-        return CurrentUser.of(userService.require(authentication.getName()));
+        return userService.currentUser(authentication.getName());
+    }
+
+    public record OrganizationSwitch(@jakarta.validation.constraints.NotNull Long organizationId) {
+    }
+
+    /** Platform administrators only: work inside another organization. Membership is checked server-side. */
+    @PostMapping("/api/account/organization")
+    public CurrentUser switchOrganization(@Valid @RequestBody OrganizationSwitch body, Authentication authentication,
+            HttpServletRequest request) {
+        var org = userService.switchableOrganization(authentication.getName(), body.organizationId());
+        request.getSession().setAttribute(com.fleetpro.tenant.TenantContext.SESSION_ATTRIBUTE, org.getId());
+        return userService.currentUser(userService.require(authentication.getName()), org.getId());
     }
 
     public record PasswordChange(@NotBlank String currentPassword, @NotBlank String newPassword) {

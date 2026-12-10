@@ -2,7 +2,7 @@ package com.fleetpro.fleet.vehicle;
 
 import java.math.BigDecimal;
 
-import com.fleetpro.common.BaseEntity;
+import com.fleetpro.tenant.TenantEntity;
 import com.fleetpro.fleet.driver.Driver;
 
 import jakarta.persistence.Column;
@@ -16,7 +16,7 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "vehicle")
-public class Vehicle extends BaseEntity {
+public class Vehicle extends TenantEntity {
 
     @Column(name = "registration_number", nullable = false, length = 30)
     private String registrationNumber;

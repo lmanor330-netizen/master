@@ -3,7 +3,7 @@ package com.fleetpro.fleet.maintenance;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-import com.fleetpro.common.BaseEntity;
+import com.fleetpro.tenant.TenantEntity;
 import com.fleetpro.fleet.vehicle.Vehicle;
 
 import jakarta.persistence.Column;
@@ -17,7 +17,7 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "maintenance_record")
-public class MaintenanceRecord extends BaseEntity {
+public class MaintenanceRecord extends TenantEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "vehicle_id", nullable = false)

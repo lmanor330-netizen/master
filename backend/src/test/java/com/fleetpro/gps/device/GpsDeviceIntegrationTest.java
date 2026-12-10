@@ -110,7 +110,7 @@ class GpsDeviceIntegrationTest {
         jdbc.update("delete from gps_device_assignment");
         jdbc.update("delete from gps_device");
         jdbc.update("delete from vehicle");
-        jdbc.update("delete from app_setting where setting_key like 'gps.%'");
+        jdbc.update("delete from org_setting where setting_key like 'gps.%'");
         SIM.devices.clear();
         SIM.positions.clear();
         SIM.permissionGrants.clear();
