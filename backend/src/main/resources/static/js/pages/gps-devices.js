@@ -61,7 +61,7 @@ export async function render(container, { meta }) {
         columns: [
             { label: 'Device', sort: 'name', render: (d) => `<div class="entity"><span class="entity-icon">${icon(d.deviceType === 'TRACKER' || !d.deviceType ? 'cpu' : 'smartphone')}</span>
                 <div class="entity-text"><span class="entity-title">${esc(d.name)}</span>${d.description ? `<span class="entity-sub">${esc(d.description)}</span>` : ''}</div></div>` },
-            { label: 'Identifier / IMEI', sort: 'uniqueId', className: 'mono', render: (d) => (d.uniqueId ? esc(d.uniqueId) : '<span class="muted">—</span>') },
+            { label: 'Identifier / IMEI', sort: 'uniqueId', render: (d) => (d.uniqueId ? `<span class="mono">${esc(d.uniqueId)}</span>` : '<span class="muted">—</span>') },
             { label: 'Type', sort: 'type', render: typeHtml },
             { label: 'Manufacturer', sort: 'manufacturer', className: 'hide-md', render: (d) => esc(d.manufacturer || '—') },
             { label: 'Model', sort: 'model', className: 'hide-md', render: (d) => esc(d.model || '—') },
