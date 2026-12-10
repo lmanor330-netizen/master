@@ -67,7 +67,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/config").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/account/password", "/api/account/organization")
                                 .authenticated()
-                        .requestMatchers("/api/notifications/**").authenticated()
+                        .requestMatchers("/api/notifications/**", "/api/account/preferences").authenticated()
                         // Administration.
                         .requestMatchers("/api/platform/**").hasAuthority(perm(Permission.PLATFORM_ADMIN))
                         .requestMatchers("/api/users/**").hasAuthority(perm(Permission.USERS_MANAGE))

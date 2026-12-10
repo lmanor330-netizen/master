@@ -67,4 +67,18 @@ public class AuthController {
         request.changeSessionId();
         return ResponseEntity.noContent().build();
     }
+
+    public record PreferencesChange(Boolean alertEmails) {
+    }
+
+    @GetMapping("/api/account/preferences")
+    public UserService.Preferences preferences(Authentication authentication) {
+        return userService.preferences(authentication.getName());
+    }
+
+    @org.springframework.web.bind.annotation.PutMapping("/api/account/preferences")
+    public UserService.Preferences updatePreferences(@RequestBody PreferencesChange body,
+            Authentication authentication) {
+        return userService.updatePreferences(authentication.getName(), body.alertEmails());
+    }
 }

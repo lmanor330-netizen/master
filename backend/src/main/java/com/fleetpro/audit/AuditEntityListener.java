@@ -48,7 +48,7 @@ public class AuditEntityListener implements PostInsertEventListener, PostUpdateE
 
     @Override
     public void onPostInsert(PostInsertEvent event) {
-        if (event.getEntity() instanceof TenantEntity e) {
+        if (event.getEntity() instanceof TenantEntity e && !(e instanceof NotAudited)) {
             audit.record(e.getOrganizationId(), AuditService.currentUser(), "CREATE", type(e), event.getId(),
                     describe(e), null);
         }
@@ -56,7 +56,7 @@ public class AuditEntityListener implements PostInsertEventListener, PostUpdateE
 
     @Override
     public void onPostUpdate(PostUpdateEvent event) {
-        if (!(event.getEntity() instanceof TenantEntity e)) {
+        if (!(event.getEntity() instanceof TenantEntity e) || e instanceof NotAudited) {
             return;
         }
         int[] dirty = event.getDirtyProperties();
@@ -91,7 +91,7 @@ public class AuditEntityListener implements PostInsertEventListener, PostUpdateE
 
     @Override
     public void onPostDelete(PostDeleteEvent event) {
-        if (event.getEntity() instanceof TenantEntity e) {
+        if (event.getEntity() instanceof TenantEntity e && !(e instanceof NotAudited)) {
             audit.record(e.getOrganizationId(), AuditService.currentUser(), "DELETE", type(e), event.getId(),
                     describe(e), null);
         }

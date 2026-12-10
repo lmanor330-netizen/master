@@ -45,6 +45,8 @@ public final class SimulatedTraccar implements AutoCloseable {
     public final Map<Long, Map<String, Object>> devices = new ConcurrentHashMap<>();
     /** Latest position per device id. */
     public final Map<Long, Map<String, Object>> positions = new ConcurrentHashMap<>();
+    /** Every reported position per device, answered for {@code GET /api/positions?deviceId&from&to}. */
+    public final Map<Long, List<Map<String, Object>>> history = new ConcurrentHashMap<>();
     public final List<String> log = new CopyOnWriteArrayList<>();
     public final List<Map<String, Object>> permissionGrants = new CopyOnWriteArrayList<>();
     public final AtomicInteger requests = new AtomicInteger();
@@ -137,6 +139,7 @@ public final class SimulatedTraccar implements AutoCloseable {
         p.put("accuracy", accuracy == null ? 0.0 : accuracy);
         p.put("attributes", attributes == null ? Map.of() : attributes);
         positions.put(deviceId, p);
+        history.computeIfAbsent(deviceId, k -> new CopyOnWriteArrayList<>()).add(p);
         Map<String, Object> d = devices.get(deviceId);
         d.put("positionId", pid);
         setStatus(deviceId, "online", OffsetDateTime.now(ZoneOffset.UTC));
@@ -216,7 +219,18 @@ public final class SimulatedTraccar implements AutoCloseable {
         }
         if (path.equals("/api/positions") && method.equals("GET")) {
             List<Map<String, Object>> result = new ArrayList<>();
-            if (query.containsKey("deviceId")) {
+            if (query.containsKey("deviceId") && query.containsKey("from") && query.containsKey("to")) {
+                OffsetDateTime from = OffsetDateTime.parse(query.get("from").getFirst());
+                OffsetDateTime to = OffsetDateTime.parse(query.get("to").getFirst());
+                for (String id : query.get("deviceId")) {
+                    for (Map<String, Object> p : history.getOrDefault(Long.parseLong(id), List.of())) {
+                        OffsetDateTime t = OffsetDateTime.parse((String) p.get("fixTime"));
+                        if (!t.isBefore(from) && !t.isAfter(to)) {
+                            result.add(p);
+                        }
+                    }
+                }
+            } else if (query.containsKey("deviceId")) {
                 for (String id : query.get("deviceId")) {
                     Map<String, Object> p = positions.get(Long.parseLong(id));
                     if (p != null) {

@@ -22,6 +22,9 @@ fleetpro:
     allowed-origins: ""
   gps:
     auto-sync: false
+  alerts:
+    # Tests run the alert evaluation explicitly.
+    enabled: false
   traccar:
     # Tests use a local stub GPS server on 127.0.0.1; production keeps the default (false).
     allow-private-hosts: true

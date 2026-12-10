@@ -9,11 +9,13 @@ export const APP = {
     tagline: 'Fleet operations platform',
     copyright: `© ${new Date().getFullYear()} FleetPro`,
     defaultRoute: 'dashboard',
+    /** Number and date format: en-IN gives 1,23,456 and 05 Dec 2026. */
+    locale: 'en-IN',
     /** Live GPS refresh (the server caches Traccar for 10 s, so lower values gain nothing). */
     liveRefreshMs: 15000,
     /** Header GPS status and notification refresh while on non-map pages. */
     statusRefreshMs: 60000,
-    alertsRefreshMs: 300000,
+    alertsRefreshMs: 60000,
     /** Months shown in trend charts (max 12). */
     trendMonths: 6,
     pageSizes: [10, 25, 50, 100],
@@ -36,6 +38,9 @@ export const NAVIGATION = [
         items: [
             { route: 'live', label: 'Live Tracking', icon: 'map', title: 'Live Tracking', subtitle: 'Real-time GPS positions, refreshed every 15 seconds' },
             { route: 'gps-devices', label: 'GPS Devices', icon: 'satellite', title: 'GPS Devices', subtitle: 'Register, connect and manage trackers and phones' },
+            { route: 'history', label: 'Route History', icon: 'history', title: 'Route History', subtitle: 'Where a vehicle went: playback, stops, speed and ignition from stored GPS positions' },
+            { route: 'geofences', label: 'Geofences', icon: 'hexagon', title: 'Geofences', subtitle: 'Warehouses, customer sites, parking and restricted areas with entry and exit alerts' },
+            { route: 'alerts', label: 'Alerts', icon: 'bell-ring', title: 'Alerts', subtitle: 'Overspeed, geofence, offline, idling, maintenance and expiry alerts, and their rules' },
         ],
     },
     {

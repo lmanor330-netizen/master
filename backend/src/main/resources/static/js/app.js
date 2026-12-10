@@ -20,12 +20,15 @@ import * as vehicle from './pages/vehicle.js';
 import * as driver from './pages/driver.js';
 import * as documents from './pages/documents.js';
 import * as profitability from './pages/profitability.js';
+import * as routeHistory from './pages/history.js';
+import * as geofences from './pages/geofences.js';
+import * as alerts from './pages/alerts.js';
 
 /** Route name → page module (each exports render(container, ctx) returning an optional cleanup function). */
 const ROUTES = {
     dashboard, live, vehicles, drivers, trips, fuel, expenses, maintenance, reports, settings,
     'gps-devices': gpsDevices, 'gps-connect': gpsConnect, 'gps-device': gpsDevice,
-    vehicle, driver, documents, profitability,
+    vehicle, driver, documents, profitability, history: routeHistory, geofences, alerts,
 };
 
 let cleanup = null;

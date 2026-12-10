@@ -105,10 +105,11 @@ export function render(container, { meta, params }) {
               ${v.ignition === null || v.ignition === undefined ? '' : `<div class="stat"><span>Ignition</span><strong>${v.ignition ? 'On' : 'Off'}</strong></div>`}
               ${v.batteryLevel === null || v.batteryLevel === undefined ? '' : `<div class="stat"><span>Battery</span><strong>${esc(fmtNumber(v.batteryLevel))}%</strong></div>`}
               ${v.batteryVoltage === null || v.batteryVoltage === undefined ? '' : `<div class="stat"><span>Battery voltage</span><strong>${esc(fmtNumber(v.batteryVoltage, 1))} V</strong></div>`}
+              ${v.fuelLevel === null || v.fuelLevel === undefined ? '' : `<div class="stat"><span>Fuel sensor</span><strong>${esc(fmtNumber(v.fuelLevel, 1))}</strong></div>`}
             </div>
             ${v.positionStale ? `<p class="hint warn">${icon('triangle-alert')}The last GPS position is old${v.connection === 'online' ? ' although the device is online: it may have no GPS signal' : ''}.</p>` : ''}
             <div class="loc">${icon('map-pin')}<span>${esc(locationText(v))}${v.demo ? '<br><em>Simulated position — not real GPS data.</em>' : ''}</span></div>
-            ${v.vehicleId || v.gpsDeviceId ? `<div class="vehicle-panel-foot">${v.gpsDeviceId ? `<a class="btn btn-sm" href="#/gps-device?id=${v.gpsDeviceId}">${icon('satellite')}Device</a>` : ''}${v.vehicleId ? `<a class="btn btn-sm" href="#/vehicles">${icon('truck')}Vehicles</a><a class="btn btn-sm" href="#/trips">${icon('route')}Trips</a>` : ''}</div>` : ''}
+            ${v.vehicleId || v.gpsDeviceId ? `<div class="vehicle-panel-foot">${v.gpsDeviceId ? `<a class="btn btn-sm" href="#/gps-device?id=${v.gpsDeviceId}">${icon('satellite')}Device</a>` : ''}${v.vehicleId ? `${v.demo ? '' : `<a class="btn btn-sm" href="#/history?vehicleId=${v.vehicleId}">${icon('history')}Route history</a>`}<a class="btn btn-sm" href="#/vehicle?id=${v.vehicleId}">${icon('truck')}Vehicle</a>` : ''}</div>` : ''}
           </section>`;
         $('[data-close-panel]', panel).addEventListener('click', () => select(null));
     }

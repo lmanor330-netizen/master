@@ -41,6 +41,18 @@ public class AppUser extends BaseEntity {
     @Column(name = "last_login_at")
     private java.time.OffsetDateTime lastLoginAt;
 
+    /** Whether alert emails reach this user (only when SMTP is configured and a rule asks for email). */
+    @Column(name = "alert_emails", nullable = false)
+    private boolean alertEmails = true;
+
+    public boolean isAlertEmails() {
+        return alertEmails;
+    }
+
+    public void setAlertEmails(boolean alertEmails) {
+        this.alertEmails = alertEmails;
+    }
+
     protected AppUser() {
     }
 

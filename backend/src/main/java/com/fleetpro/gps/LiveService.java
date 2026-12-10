@@ -191,7 +191,7 @@ public class LiveService {
                 record == null ? null : record.getId(), record != null ? record.getName() : device.name(),
                 device.status() == null ? "unknown" : device.status().toLowerCase(java.util.Locale.ROOT), fix, stale,
                 accuracy, attributes.get("ignition") instanceof Boolean b ? b : null,
-                number(attributes.get("batteryLevel")), number(attributes.get("battery")));
+                number(attributes.get("batteryLevel")), number(attributes.get("battery")), number(attributes.get("fuel")));
     }
 
     private static Double number(Object value) {

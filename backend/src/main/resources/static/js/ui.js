@@ -1,5 +1,5 @@
 // Shared UI building blocks. Every value inserted as HTML goes through esc() to prevent XSS.
-import { STATUS_LABELS, STATUS_TONES } from './config.js';
+import { APP, STATUS_LABELS, STATUS_TONES } from './config.js';
 import { icon } from './icons.js';
 
 export { icon };
@@ -29,13 +29,13 @@ const isBlank = (v) => v === null || v === undefined || v === '';
 
 export function fmtNumber(value, digits = 0) {
     if (isBlank(value)) return DASH;
-    return Number(value).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    return Number(value).toLocaleString(APP.locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
 export function fmtMoney(value, { compact = false } = {}) {
     if (isBlank(value)) return DASH;
     try {
-        return Number(value).toLocaleString(undefined, {
+        return Number(value).toLocaleString(APP.locale, {
             style: 'currency', currency: state.config.currency || 'INR',
             ...(compact ? { notation: 'compact', maximumFractionDigits: 1 } : {}),
         });
@@ -51,12 +51,12 @@ export const fmtPercent = (value, digits = 0) => (isBlank(value) ? DASH : `${fmt
 export function fmtDate(isoDate) {
     if (!isoDate) return DASH;
     const [y, m, d] = isoDate.split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
+    return new Date(y, m - 1, d).toLocaleDateString(APP.locale, { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
 export function fmtDateTime(iso) {
     if (!iso) return DASH;
-    return new Date(iso).toLocaleString(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return new Date(iso).toLocaleString(APP.locale, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
 export function fmtAgo(iso) {

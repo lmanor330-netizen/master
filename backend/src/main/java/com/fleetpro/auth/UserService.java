@@ -109,6 +109,25 @@ public class UserService {
         return users.findByUsernameIgnoreCase(username).orElseThrow(() -> new BadRequestException("Unknown user"));
     }
 
+    /** The caller's own notification preferences. */
+    public record Preferences(boolean alertEmails, String email) {
+    }
+
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public Preferences preferences(String username) {
+        AppUser u = require(username);
+        return new Preferences(u.isAlertEmails(), u.getEmail());
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public Preferences updatePreferences(String username, Boolean alertEmails) {
+        AppUser u = require(username);
+        if (alertEmails != null) {
+            u.setAlertEmails(alertEmails);
+        }
+        return new Preferences(u.isAlertEmails(), u.getEmail());
+    }
+
     public UserView create(String username, String fullName, Role role, String password) {
         return create(username, fullName, null, role, password, null);
     }

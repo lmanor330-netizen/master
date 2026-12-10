@@ -32,9 +32,37 @@ function popupHtml(v) {
         <p>Driver: <strong>${esc(v.driverName || '—')}</strong></p>
         ${v.deviceName ? `<p>Device: <strong>${esc(v.deviceName)}</strong></p>` : ''}
         <p>${esc(locationText(v))}</p>
-        <p>GPS position ${esc(fmtAgo(v.lastFix || v.lastUpdate))} · ${esc(fmtDateTime(v.lastFix || v.lastUpdate))}${v.positionStale ? ' <strong>(stale)</strong>' : ''}</p>
+        <p>GPS position ${esc(fmtAgo(v.lastFix || v.lastUpdate))} · ${esc(fmtDateTime(v.lastFix || v.lastUpdate))}${v.positionStale ? ' <strong>(last known position, not current)</strong>' : ''}</p>
+        ${v.vehicleId && !v.demo ? `<p><a href="#/history?vehicleId=${encodeURIComponent(v.vehicleId)}">Route history</a></p>` : ''}
         ${v.demo ? '<p><em>Simulated position, not real GPS data.</em></p>' : ''}
       </div>`;
+}
+
+/** A Leaflet map with OpenStreetMap tiles, or null (with a message in the element) when Leaflet failed to load. */
+export function createBaseMap(element, { center = DEFAULT_VIEW.center, zoom = DEFAULT_VIEW.zoom } = {}) {
+    if (!window.L) {
+        element.innerHTML = `<div class="state error">${icon('triangle-alert')}<p>The map library failed to load.</p></div>`;
+        return null;
+    }
+    const map = L.map(element, { zoomControl: true }).setView(center, zoom);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+        maxZoom: 19,
+        // OpenStreetMap's tile usage policy requires a Referer; send the site origin only.
+        referrerPolicy: 'strict-origin-when-cross-origin',
+    }).addTo(map);
+    return map;
+}
+
+/** Rotation class in 10° steps (inline styles are not allowed by the Content Security Policy). */
+export const headingClass = (course) => `rot-${((Math.round(Number(course) / 10) % 36) + 36) % 36}`;
+
+/** Marker body: a heading arrow when moving with a known course, otherwise a status icon. */
+function markerBody(v) {
+    if (v.status === 'MOVING' && v.course !== null && v.course !== undefined && Number.isFinite(Number(v.course))) {
+        return `<span class="vmarker-heading ${headingClass(v.course)}">${icon('navigation-2')}</span>`;
+    }
+    return icon(v.status === 'IDLING' ? 'power' : v.status === 'OFFLINE' ? 'wifi-off' : 'truck');
 }
 
 export class FleetMap {
@@ -46,18 +74,8 @@ export class FleetMap {
         this.fitted = false;
         this.onSelect = onSelect;
         this.popups = popups;
-        if (!window.L) {
-            element.innerHTML = `<div class="state error">${icon('triangle-alert')}<p>The map library failed to load.</p></div>`;
-            this.map = null;
-            return;
-        }
-        this.map = L.map(element, { zoomControl: true }).setView(DEFAULT_VIEW.center, DEFAULT_VIEW.zoom);
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
-            maxZoom: 19,
-            // OpenStreetMap's tile usage policy requires a Referer; send the site origin only.
-            referrerPolicy: 'strict-origin-when-cross-origin',
-        }).addTo(this.map);
+        this.map = createBaseMap(element);
+        if (!this.map) return;
         // Marker clustering keeps large fleets readable; plain layer if the plugin failed to load.
         this.layer = (L.markerClusterGroup
             ? L.markerClusterGroup({
@@ -68,8 +86,9 @@ export class FleetMap {
     }
 
     markerIcon(v, key) {
-        const cls = `vmarker ${statusClass(v)}${v.demo ? ' demo' : ''}${key === this.selected ? ' is-selected' : ''}`;
-        return L.divIcon({ className: 'vmarker-wrap', html: `<div class="${cls}">${icon(v.status === 'MOVING' ? 'navigation' : v.status === 'IDLING' ? 'power' : 'truck')}</div>`, iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14] });
+        const cls = `vmarker ${statusClass(v)}${v.demo ? ' demo' : ''}${v.positionStale ? ' stale' : ''}${key === this.selected ? ' is-selected' : ''}`;
+        const title = v.positionStale ? ' title="Last known position (old)"' : '';
+        return L.divIcon({ className: 'vmarker-wrap', html: `<div class="${cls}"${title}>${markerBody(v)}</div>`, iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14] });
     }
 
     update(vehicles) {

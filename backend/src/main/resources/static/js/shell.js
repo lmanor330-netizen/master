@@ -194,32 +194,50 @@ async function pollGps() {
 
 // ---- Notifications ---------------------------------------------------------------------------
 
+const NOTIF_ICON = {
+    OVERSPEED: 'gauge', GEOFENCE_ENTER: 'hexagon', GEOFENCE_EXIT: 'hexagon', OFFLINE: 'wifi-off', UNEXPECTED_MOVEMENT: 'siren',
+    IDLING: 'hourglass', LONG_STOP: 'octagon-alert', IGNITION_ON: 'key', IGNITION_OFF: 'key', LOW_BATTERY: 'battery-low', LOW_FUEL: 'fuel',
+    MAINTENANCE_DUE: 'wrench', DOCUMENT_EXPIRY: 'file-badge', LICENCE_EXPIRY: 'id-card',
+};
+
+/** Notification bell: unread alerts of the last 30 days (from /api/notifications), and the sidebar maintenance badge. */
 export async function refreshAlerts() {
     if (!state.user) return;
-    let alerts;
+    let n;
     try {
-        alerts = await api('/api/analytics/alerts');
+        n = await api('/api/notifications');
     } catch {
         return; // keep the previous list
     }
-    const critical = alerts.filter((a) => a.severity === 'CRITICAL').length;
     const count = $('[data-notif-count]');
-    count.textContent = alerts.length > 99 ? '99+' : String(alerts.length);
-    count.hidden = !alerts.length;
-    $('#notif-btn').setAttribute('aria-label', alerts.length ? `Notifications: ${alerts.length} alerts` : 'Notifications');
-    const maint = alerts.filter((a) => a.type === 'MAINTENANCE' && a.severity === 'CRITICAL').length;
+    count.textContent = n.unread > 99 ? '99+' : String(n.unread);
+    count.hidden = !n.unread;
+    count.classList.toggle('critical', n.unreadCritical > 0);
+    $('#notif-btn').setAttribute('aria-label', n.unread ? `Notifications: ${n.unread} unread alerts` : 'Notifications');
+    const maint = n.items.filter((a) => a.type === 'MAINTENANCE_DUE' && a.severity === 'CRITICAL' && a.open).length;
     const badgeEl = $('[data-maint-badge]');
     if (badgeEl) {
         badgeEl.textContent = String(maint);
         badgeEl.hidden = !maint;
         badgeEl.setAttribute('title', `${maint} overdue service${maint === 1 ? '' : 's'}`);
     }
+    const tone = (a) => (a.severity === 'CRITICAL' ? 'critical' : a.severity === 'WARNING' ? 'warning' : 'info');
     $('#notif-menu').innerHTML = `<div class="notif-head"><strong>Notifications</strong>
-        <span class="muted">${alerts.length ? `${alerts.length} alert${alerts.length === 1 ? '' : 's'}${critical ? ` · ${critical} critical` : ''}` : ''}</span></div>
-      ${alerts.length ? `<ul class="feed">${alerts.slice(0, 30).map((a) => `<li><a class="feed-link" href="${esc(a.link)}">
-          <span class="feed-icon ${a.severity === 'CRITICAL' ? 'critical' : 'warning'}">${icon(a.type === 'LICENCE' ? 'id-card' : 'wrench')}</span>
-          <span class="feed-main"><span class="feed-title">${esc(a.title)}</span><span class="feed-sub">${esc(a.detail)}</span></span></a></li>`).join('')}</ul>`
-        : `<div class="state compact"><span class="state-icon">${icon('circle-check')}</span><p>You're all caught up. No overdue services or expiring licences.</p></div>`}`;
+        <span class="notif-actions">${n.unread ? `<span class="muted small">${n.unread} unread${n.unreadCritical ? ` · ${n.unreadCritical} critical` : ''}</span>
+          <button class="btn btn-sm btn-ghost" type="button" data-notif-read-all>Mark all read</button>` : ''}</span></div>
+      ${n.items.length ? `<ul class="feed">${n.items.map((a) => `<li class="${a.read ? '' : 'is-unread'}"><a class="feed-link" href="${esc(a.link || '#/alerts')}" data-notif="${a.id}">
+          <span class="feed-icon ${tone(a)}">${icon(NOTIF_ICON[a.type] || 'bell')}</span>
+          <span class="feed-main"><span class="feed-title">${esc(a.title)}</span><span class="feed-sub">${esc(a.message || a.typeLabel)} · ${esc(fmtAgo(a.occurredAt))}</span></span>
+          ${a.read ? '' : '<span class="unread-dot" aria-label="Unread"></span>'}</a></li>`).join('')}</ul>`
+        : `<div class="state compact"><span class="state-icon">${icon('circle-check')}</span><p>You're all caught up. No alerts in the last 30 days.</p></div>`}
+      <div class="notif-foot"><a href="#/alerts">View all alerts</a>${(state.user.permissions || []).includes('GPS_MANAGE') ? '<a href="#/alerts?tab=rules">Alert rules</a>' : ''}</div>`;
+    $$('[data-notif]', $('#notif-menu')).forEach((link) => link.addEventListener('click', () => {
+        api('/api/notifications/read', { method: 'POST', body: { ids: [Number(link.dataset.notif)] } }).then(refreshAlerts).catch(() => {});
+    }));
+    $('[data-notif-read-all]', $('#notif-menu'))?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        api('/api/notifications/read-all', { method: 'POST' }).then(refreshAlerts).catch(() => {});
+    });
 }
 
 function startStatusPolling() {
