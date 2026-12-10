@@ -123,7 +123,7 @@ export function render(container, { refreshConfig, params, meta }) {
         const connected = s.source !== 'NONE' && !s.problem;
         content.innerHTML = cardHtml({
             title: 'Traccar GPS server', iconName: 'satellite',
-            subtitle: 'FleetPro reads devices and positions from your Traccar server. Use a dedicated Traccar user with read-only access to the fleet\'s devices.',
+            subtitle: 'FleetPro registers GPS devices on your Traccar server and reads their positions. The password stays on the FleetPro server and is never sent to browsers or devices.',
             actions: badge(connected ? 'ACTIVE' : 'INACTIVE', { text: connected ? 'Configured' : s.source === 'NONE' ? 'Not configured' : 'Problem' }),
             body: `<dl class="dl">
                 <dt>Current source</dt><dd>${esc(sourceText)}</dd>
@@ -154,7 +154,8 @@ export function render(container, { refreshConfig, params, meta }) {
                   <button type="submit" class="btn btn-primary" ${s.encryptionAvailable ? '' : 'disabled'}>Save settings</button>
                 </div>
               </form>`,
-        });
+        }) + '<div data-gps-device-settings></div>';
+        gpsDeviceSettings($('[data-gps-device-settings]', content));
         const form = $('[data-form]', content);
         const result = $('[data-result]', content);
         const values = () => ({ url: form.url.value.trim(), email: form.email.value.trim(), password: form.password.value });
@@ -207,6 +208,73 @@ export function render(container, { refreshConfig, params, meta }) {
                 toast(err.message, 'error');
             }
         });
+    }
+
+    /** Where devices send data (not the REST URL above) and whether FleetPro may register devices. */
+    async function gpsDeviceSettings(root) {
+        let g;
+        try {
+            g = await api('/api/settings/gps');
+        } catch (err) {
+            root.innerHTML = alertHtml('error', `Device connection settings could not be loaded: ${esc(err.message)}`);
+            return;
+        }
+        const sourceLabel = { SETTINGS: 'saved here', ENVIRONMENT: 'server environment variable', DERIVED: 'derived from the Traccar server URL', NONE: 'not set' };
+        const ports = Object.entries(g.portOverrides || {}).map(([k, v]) => `${k}=${v}`).join(',');
+        root.innerHTML = cardHtml({
+            title: 'Device connection', iconName: 'radio-tower',
+            subtitle: 'Where GPS trackers and the Traccar Client phone app send their data. This is usually the same host as the Traccar server, but not the same URL: devices use protocol ports, not the web address.',
+            body: `<dl class="dl">
+                <dt>Device server (trackers)</dt><dd>${g.deviceHost ? `<code>${esc(g.deviceHost)}</code>` : '<span class="muted">Not set</span>'} <span class="muted">(${esc(sourceLabel[g.deviceHostSource])})</span></dd>
+                <dt>Phone app server URL</dt><dd>${g.clientUrl ? `<code>${esc(g.clientUrl)}</code>` : '<span class="muted">Not set</span>'} <span class="muted">(${esc(sourceLabel[g.clientUrlSource])})</span></dd>
+              </dl>
+              <form data-gps-form novalidate>
+                <div class="form-grid">
+                  <label><span class="label">Device server host</span>
+                    <input name="deviceHost" maxlength="253" placeholder="${esc(g.deviceHostSource === 'SETTINGS' ? '' : g.deviceHost || 'gps.example.com')}" value="${esc(g.deviceHostSource === 'SETTINGS' ? g.deviceHost : '')}">
+                    <span class="hint">Host name or IP only, without http:// or port. Blank = use the default shown above.</span></label>
+                  <label><span class="label">Phone app server URL</span>
+                    <input name="clientUrl" maxlength="300" placeholder="${esc(g.clientUrlSource === 'SETTINGS' ? '' : g.clientUrl || 'http://gps.example.com:5055')}" value="${esc(g.clientUrlSource === 'SETTINGS' ? g.clientUrl : '')}">
+                    <span class="hint">The OsmAnd port of your Traccar server (5055 by default).</span></label>
+                  <label class="full"><span class="label">Protocol port overrides</span>
+                    <input name="protocolPorts" maxlength="2000" placeholder="teltonika=5027,gt06=5023" value="${esc(ports)}">
+                    <span class="hint">Only if your Traccar server uses non-default ports. Traccar's default ports are used otherwise.</span></label>
+                </div>
+                <div data-gps-result></div>
+                <div class="form-actions">
+                  <button type="button" class="btn" data-perm>${icon('shield-check')}Check device permissions</button>
+                  <span class="spacer"></span>
+                  <button type="submit" class="btn btn-primary">Save device connection</button>
+                </div>
+              </form>`,
+        });
+        const form = $('[data-gps-form]', root);
+        const result = $('[data-gps-result]', root);
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            busy(form.querySelector('[type=submit]'), async () => {
+                try {
+                    await api('/api/settings/gps', { method: 'PUT', body: {
+                        deviceHost: form.deviceHost.value.trim(), clientUrl: form.clientUrl.value.trim(), protocolPorts: form.protocolPorts.value.trim(),
+                    } });
+                    toast('Device connection saved', 'success');
+                    gpsDeviceSettings(root);
+                } catch (err) {
+                    result.innerHTML = alertHtml('error', esc(err.message));
+                }
+            });
+        });
+        $('[data-perm]', root).addEventListener('click', (e) => busy(e.currentTarget, async () => {
+            try {
+                const c = await api('/api/settings/gps/permissions', { method: 'POST' });
+                if (!c.configured) result.innerHTML = alertHtml('info', 'Connect the Traccar server above first.');
+                else if (c.canManageDevices) result.innerHTML = alertHtml('success', `FleetPro can register and update devices on the GPS server${c.administrator ? ' (administrator account)' : ''}. ${esc(c.message || '')}`);
+                else if (c.canManageDevices === false) result.innerHTML = alertHtml('warning', `<strong>FleetPro cannot register devices.</strong> ${esc(c.message || '')}`);
+                else result.innerHTML = alertHtml('error', esc(c.message || 'The permissions could not be checked.'));
+            } catch (err) {
+                result.innerHTML = alertHtml('error', esc(err.message));
+            }
+        }));
     }
 
     // ---- Appearance ------------------------------------------------------------------------

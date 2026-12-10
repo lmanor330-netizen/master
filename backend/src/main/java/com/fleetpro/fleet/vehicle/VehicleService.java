@@ -20,6 +20,11 @@ import com.fleetpro.common.Text;
 import com.fleetpro.fleet.Refs.DriverRef;
 import com.fleetpro.fleet.driver.Driver;
 import com.fleetpro.fleet.driver.DriverRepository;
+import com.fleetpro.gps.device.DeviceLinker;
+import com.fleetpro.gps.device.GpsDevice;
+import com.fleetpro.gps.device.GpsDeviceRepository;
+import com.fleetpro.gps.device.OrganizationContext;
+import com.fleetpro.gps.device.RegistrationStatus;
 
 import jakarta.persistence.EntityManager;
 import jakarta.validation.constraints.DecimalMin;
@@ -41,11 +46,18 @@ public class VehicleService {
     private final VehicleRepository vehicles;
     private final DriverRepository drivers;
     private final EntityManager em;
+    private final GpsDeviceRepository gpsDevices;
+    private final DeviceLinker linker;
+    private final OrganizationContext organization;
 
-    public VehicleService(VehicleRepository vehicles, DriverRepository drivers, EntityManager em) {
+    public VehicleService(VehicleRepository vehicles, DriverRepository drivers, EntityManager em,
+            GpsDeviceRepository gpsDevices, DeviceLinker linker, OrganizationContext organization) {
         this.vehicles = vehicles;
         this.drivers = drivers;
         this.em = em;
+        this.gpsDevices = gpsDevices;
+        this.linker = linker;
+        this.organization = organization;
     }
 
     public record VehicleRequest(
@@ -61,16 +73,31 @@ public class VehicleService {
             @Positive Long traccarDeviceId,
             Long driverId,
             VehicleStatus status,
-            @Size(max = 1000) String notes) {
+            @Size(max = 1000) String notes,
+            Long gpsDeviceId,
+            Boolean replaceDevice) {
+
+        /** Without GPS device fields (older clients and internal callers). */
+        public VehicleRequest(String registrationNumber, String name, VehicleType vehicleType, String make,
+                String model, Integer manufactureYear, FuelType fuelType, BigDecimal capacityTonnes,
+                BigDecimal odometerKm, Long traccarDeviceId, Long driverId, VehicleStatus status, String notes) {
+            this(registrationNumber, name, vehicleType, make, model, manufactureYear, fuelType, capacityTonnes,
+                    odometerKm, traccarDeviceId, driverId, status, notes, null, null);
+        }
     }
 
     public record VehicleResponse(long id, String registrationNumber, String name, VehicleType vehicleType,
             String make, String model, Integer manufactureYear, FuelType fuelType, BigDecimal capacityTonnes,
-            BigDecimal odometerKm, Long traccarDeviceId, DriverRef driver, VehicleStatus status, String notes) {
+            BigDecimal odometerKm, Long traccarDeviceId, DriverRef driver, VehicleStatus status, String notes,
+            GpsDeviceRef gpsDevice) {
+    }
+
+    /** The FleetPro GPS device fitted to a vehicle. */
+    public record GpsDeviceRef(long id, String name, String uniqueId, String deviceType, String registrationStatus) {
     }
 
     public record VehicleOption(long id, String registrationNumber, String name, Long traccarDeviceId,
-            Long driverId, VehicleStatus status) {
+            Long driverId, VehicleStatus status, Long gpsDeviceId, String gpsDeviceName) {
     }
 
     @Transactional(readOnly = true)
@@ -81,15 +108,22 @@ public class VehicleService {
                         : cb.isNull(root.get("traccarDeviceId"));
         var spec = Specs.<Vehicle>all(Specs.search(q, "registrationNumber", "name", "make", "model"),
                 Specs.equal("status", status), Specs.equal("vehicleType", type), gps);
-        return PageResponse.of(vehicles.findAll(spec, PageResponse.request(page, size, Sorting.parse(sort, SORTS, Sort.by("registrationNumber")))),
-                VehicleService::toResponse);
+        var result = vehicles.findAll(spec, PageResponse.request(page, size,
+                Sorting.parse(sort, SORTS, Sort.by("registrationNumber"))));
+        Map<Long, GpsDevice> byVehicle = devicesByVehicle();
+        return PageResponse.of(result, v -> toResponse(v, byVehicle.get(v.getId())));
     }
 
     @Transactional(readOnly = true)
     public List<VehicleOption> options() {
+        Map<Long, GpsDevice> byVehicle = devicesByVehicle();
         return vehicles.findAll(Sort.by("registrationNumber")).stream()
-                .map(v -> new VehicleOption(v.getId(), v.getRegistrationNumber(), v.getName(), v.getTraccarDeviceId(),
-                        v.getDriver() == null ? null : v.getDriver().getId(), v.getStatus()))
+                .map(v -> {
+                    GpsDevice d = byVehicle.get(v.getId());
+                    return new VehicleOption(v.getId(), v.getRegistrationNumber(), v.getName(), v.getTraccarDeviceId(),
+                            v.getDriver() == null ? null : v.getDriver().getId(), v.getStatus(),
+                            d == null ? null : d.getId(), d == null ? null : d.getName());
+                })
                 .toList();
     }
 
@@ -99,15 +133,97 @@ public class VehicleService {
     }
 
     public VehicleResponse create(VehicleRequest request) {
+        return create(request, null);
+    }
+
+    public VehicleResponse create(VehicleRequest request, String actor) {
         Vehicle vehicle = new Vehicle();
         apply(vehicle, request);
-        return toResponse(vehicles.save(vehicle));
+        vehicle = vehicles.saveAndFlush(vehicle);
+        applyDevice(vehicle, request, actor);
+        return toResponse(vehicle);
     }
 
     public VehicleResponse update(long id, VehicleRequest request) {
+        return update(id, request, null);
+    }
+
+    public VehicleResponse update(long id, VehicleRequest request, String actor) {
         Vehicle vehicle = require(id);
+        Long previousDevice = vehicle.getTraccarDeviceId();
         apply(vehicle, request);
+        vehicle.setTraccarDeviceId(previousDevice); // device links change only through applyDevice
+        vehicles.flush();
+        applyDevice(vehicle, request, actor);
         return toResponse(vehicle);
+    }
+
+    /**
+     * Applies the requested GPS device: {@code gpsDeviceId} (a FleetPro device) wins; otherwise the legacy
+     * {@code traccarDeviceId}, which is mapped to a FleetPro device record (created if needed so older clients
+     * keep working); neither means no device. Links go through {@link DeviceLinker} so history is kept.
+     */
+    private void applyDevice(Vehicle vehicle, VehicleRequest r, String actor) {
+        GpsDevice current = gpsDevices.findByVehicleId(vehicle.getId()).filter(d -> !d.isArchived()).orElse(null);
+        GpsDevice target = null;
+        if (r.gpsDeviceId() != null) {
+            target = gpsDevices.findById(r.gpsDeviceId())
+                    .filter(d -> d.getOrganizationId() == organization.currentOrganizationId() && !d.isArchived())
+                    .orElseThrow(() -> new BadRequestException("Selected GPS device does not exist"));
+            if (target.getRegistrationStatus() == RegistrationStatus.DISCOVERED) {
+                throw new ConflictException("Import GPS device " + target.getName() + " on the GPS Devices page first");
+            }
+        } else if (r.traccarDeviceId() != null) {
+            target = legacyDevice(vehicle, r.traccarDeviceId(), actor);
+        }
+        if (target != null && target.getVehicle() != null && !target.getVehicle().getId().equals(vehicle.getId())) {
+            if (!Boolean.TRUE.equals(r.replaceDevice())) {
+                throw new ConflictException("GPS device " + target.getName() + " is already linked to "
+                        + target.getVehicle().getRegistrationNumber());
+            }
+            linker.unlink(target, actor, "Moved to " + vehicle.getRegistrationNumber());
+        }
+        if (target == null) {
+            if (current != null) {
+                linker.unlink(current, actor, null);
+            } else if (vehicle.getTraccarDeviceId() != null) {
+                vehicle.setTraccarDeviceId(null);
+            }
+            return;
+        }
+        linker.link(target, vehicle, true, actor);
+    }
+
+    private GpsDevice legacyDevice(Vehicle vehicle, Long traccarDeviceId, String actor) {
+        GpsDevice existing = gpsDevices.findByTraccarDeviceId(traccarDeviceId).orElse(null);
+        if (existing != null) {
+            if (existing.isArchived()) {
+                existing.setArchivedAt(null);
+            }
+            if (existing.getRegistrationStatus() == RegistrationStatus.DISCOVERED) {
+                existing.setRegistrationStatus(RegistrationStatus.REGISTERED);
+                existing.setRegisteredAt(java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC));
+            }
+            return existing;
+        }
+        GpsDevice d = new GpsDevice();
+        d.setOrganizationId(organization.currentOrganizationId());
+        d.setName(vehicle.getRegistrationNumber());
+        d.setTraccarDeviceId(traccarDeviceId);
+        d.setRegistrationStatus(RegistrationStatus.REGISTERED);
+        d.setRegisteredAt(java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC));
+        d.setCreatedBy(actor);
+        return gpsDevices.saveAndFlush(d);
+    }
+
+    private Map<Long, GpsDevice> devicesByVehicle() {
+        Map<Long, GpsDevice> map = new java.util.HashMap<>();
+        gpsDevices.findActiveForOrganization(organization.currentOrganizationId()).forEach(d -> {
+            if (d.getVehicle() != null) {
+                map.put(d.getVehicle().getId(), d);
+            }
+        });
+        return map;
     }
 
     /** Refuses to delete a vehicle with history; such vehicles should be set to INACTIVE instead. */
@@ -152,7 +268,7 @@ public class VehicleService {
                 .ifPresent(other -> {
                     throw new ConflictException("A vehicle with registration " + registration + " already exists");
                 });
-        if (r.traccarDeviceId() != null) {
+        if (r.traccarDeviceId() != null && r.gpsDeviceId() == null && !Boolean.TRUE.equals(r.replaceDevice())) {
             vehicles.findByTraccarDeviceId(r.traccarDeviceId())
                     .filter(other -> !other.getId().equals(v.getId()))
                     .ifPresent(other -> {
@@ -180,15 +296,21 @@ public class VehicleService {
         v.setFuelType(r.fuelType());
         v.setCapacityTonnes(r.capacityTonnes());
         v.setOdometerKm(r.odometerKm());
-        v.setTraccarDeviceId(r.traccarDeviceId());
         v.setDriver(driver);
         v.setStatus(r.status() == null ? VehicleStatus.ACTIVE : r.status());
         v.setNotes(Text.clean(r.notes()));
     }
 
-    static VehicleResponse toResponse(Vehicle v) {
+    private VehicleResponse toResponse(Vehicle v) {
+        return toResponse(v, gpsDevices.findByVehicleId(v.getId()).filter(d -> !d.isArchived()).orElse(null));
+    }
+
+    static VehicleResponse toResponse(Vehicle v, GpsDevice device) {
+        GpsDeviceRef ref = device == null ? null : new GpsDeviceRef(device.getId(), device.getName(),
+                device.getUniqueId(), device.getDeviceType() == null ? null : device.getDeviceType().name(),
+                device.getRegistrationStatus().name());
         return new VehicleResponse(v.getId(), v.getRegistrationNumber(), v.getName(), v.getVehicleType(), v.getMake(),
                 v.getModel(), v.getManufactureYear(), v.getFuelType(), v.getCapacityTonnes(), v.getOdometerKm(),
-                v.getTraccarDeviceId(), DriverRef.of(v.getDriver()), v.getStatus(), v.getNotes());
+                v.getTraccarDeviceId(), DriverRef.of(v.getDriver()), v.getStatus(), v.getNotes(), ref);
     }
 }

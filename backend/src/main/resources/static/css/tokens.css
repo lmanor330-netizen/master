@@ -52,6 +52,7 @@
     /* Vehicle live status (map markers, badges, donut) */
     --status-moving: var(--success);
     --status-parked: var(--warning);
+    --status-idling: var(--info);
     --status-offline: var(--error);
     --status-unknown: #64748B;
     --status-nogps: #A855F7;

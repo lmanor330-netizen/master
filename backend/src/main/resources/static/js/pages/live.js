@@ -1,12 +1,12 @@
 import { FleetMap, hasPosition, LEGEND, locationText, speedText, statusClass, vehicleKey, vehicleTitle } from '../map.js';
-import { $, $$, badge, demoBadge, emptyHtml, errorHtml, esc, fmtAgo, fmtDateTime, icon, label, toast } from '../ui.js';
+import { $, $$, badge, demoBadge, emptyHtml, errorHtml, esc, fmtAgo, fmtDateTime, fmtNumber, icon, label, toast } from '../ui.js';
 import { pageHead } from './common.js';
 import { pollLive, REFRESH_MS, sourceNotice } from './live-common.js';
 
 const FILTERS = [
-    ['', 'All'], ['MOVING', 'Moving'], ['PARKED', 'Parked'], ['OFFLINE', 'Offline'], ['UNKNOWN', 'Unknown'], ['NO_GPS', 'No GPS'],
+    ['', 'All'], ['MOVING', 'Moving'], ['IDLING', 'Idling'], ['PARKED', 'Parked'], ['OFFLINE', 'Offline'], ['UNKNOWN', 'Unknown'], ['NO_GPS', 'No GPS'],
 ];
-const COUNT_KEY = { '': 'total', MOVING: 'moving', PARKED: 'parked', OFFLINE: 'offline', UNKNOWN: 'unknown', NO_GPS: 'noGps' };
+const COUNT_KEY = { '': 'total', MOVING: 'moving', IDLING: 'idling', PARKED: 'parked', OFFLINE: 'offline', UNKNOWN: 'unknown', NO_GPS: 'noGps' };
 
 export function render(container, { meta, params }) {
     container.innerHTML = `
@@ -16,7 +16,7 @@ export function render(container, { meta, params }) {
         <aside class="live-side" aria-label="Vehicles">
           <div class="live-side-head">
             <label class="input-icon"><span class="sr-only">Search vehicles</span>${icon('search')}
-              <input class="input" type="search" data-q placeholder="Search vehicle, driver, location…"></label>
+              <input class="input" type="search" data-q placeholder="Search vehicle, driver, device, location…"></label>
             <div class="chips" role="group" aria-label="Filter by status">
               ${FILTERS.map(([v, t]) => `<button type="button" class="chip${v ? '' : ' is-active'}" data-status="${v}" aria-pressed="${v ? 'false' : 'true'}">
                 ${v ? `<span class="dot vdot ${v.toLowerCase()}"></span>` : ''}${t}<span class="count" data-count="${v}">0</span></button>`).join('')}
@@ -55,12 +55,12 @@ export function render(container, { meta, params }) {
     function matches(v) {
         const q = $('[data-q]', container).value.trim().toLowerCase();
         return (!status || v.status === status)
-            && (!q || [vehicleTitle(v), v.name, v.driverName, v.address].some((s) => s && s.toLowerCase().includes(q)));
+            && (!q || [vehicleTitle(v), v.name, v.driverName, v.address, v.deviceName].some((s) => s && s.toLowerCase().includes(q)));
     }
 
     function renderList() {
         if (!vehicles.length) {
-            list.innerHTML = emptyHtml('Add vehicles, or connect Traccar in Settings, to track them here.', { title: 'No vehicles to show', iconName: 'satellite' });
+            list.innerHTML = emptyHtml('Add vehicles and connect GPS devices to them (GPS Devices page) to track them here.', { title: 'No vehicles to show', iconName: 'satellite' });
             return;
         }
         const shown = vehicles.filter(matches);
@@ -74,7 +74,7 @@ export function render(container, { meta, params }) {
               <span class="vdot ${statusClass(v)}" aria-hidden="true"></span>
               <span class="live-item-main">
                 <span class="live-item-top"><strong>${esc(vehicleTitle(v))}${v.demo ? demoBadge() : ''}</strong><span>${v.status === 'MOVING' ? esc(speedText(v)) : esc(label(v.status))}</span></span>
-                <span class="live-item-sub">${esc(v.driverName || 'No driver')} · ${esc(fmtAgo(v.lastUpdate))}</span>
+                <span class="live-item-sub">${esc(v.driverName || 'No driver')} · ${esc(fmtAgo(v.lastFix || v.lastUpdate))}${v.positionStale ? ' · stale' : ''}</span>
                 <span class="live-item-sub">${esc(locationText(v))}</span>
               </span></button>`;
         }).join('');
@@ -98,10 +98,17 @@ export function render(container, { meta, params }) {
               <div class="stat"><span>Status</span><strong>${badge(v.status)}</strong></div>
               <div class="stat"><span>Speed</span><strong>${esc(speedText(v))}</strong></div>
               <div class="stat"><span>Driver</span><strong>${esc(v.driverName || '—')}</strong></div>
-              <div class="stat"><span>Last update</span><strong title="${esc(fmtDateTime(v.lastUpdate))}">${esc(fmtAgo(v.lastUpdate))}</strong></div>
+              <div class="stat"><span>GPS device</span><strong>${esc(v.deviceName || (v.deviceId ? `Device ${v.deviceId}` : 'None'))}</strong></div>
+              <div class="stat"><span>Last GPS update</span><strong title="${esc(fmtDateTime(v.lastFix || v.lastUpdate))}">${esc(fmtAgo(v.lastFix || v.lastUpdate))}</strong></div>
+              <div class="stat"><span>Connection</span><strong>${v.connection ? badge(v.connection.toUpperCase(), { text: label(v.connection) }) : '—'}</strong></div>
+              ${v.accuracy ? `<div class="stat"><span>Accuracy</span><strong>± ${esc(fmtNumber(v.accuracy))} m</strong></div>` : ''}
+              ${v.ignition === null || v.ignition === undefined ? '' : `<div class="stat"><span>Ignition</span><strong>${v.ignition ? 'On' : 'Off'}</strong></div>`}
+              ${v.batteryLevel === null || v.batteryLevel === undefined ? '' : `<div class="stat"><span>Battery</span><strong>${esc(fmtNumber(v.batteryLevel))}%</strong></div>`}
+              ${v.batteryVoltage === null || v.batteryVoltage === undefined ? '' : `<div class="stat"><span>Battery voltage</span><strong>${esc(fmtNumber(v.batteryVoltage, 1))} V</strong></div>`}
             </div>
+            ${v.positionStale ? `<p class="hint warn">${icon('triangle-alert')}The last GPS position is old${v.connection === 'online' ? ' although the device is online: it may have no GPS signal' : ''}.</p>` : ''}
             <div class="loc">${icon('map-pin')}<span>${esc(locationText(v))}${v.demo ? '<br><em>Simulated position — not real GPS data.</em>' : ''}</span></div>
-            ${v.vehicleId ? `<div class="vehicle-panel-foot"><a class="btn btn-sm" href="#/vehicles">${icon('truck')}Vehicles</a><a class="btn btn-sm" href="#/trips">${icon('route')}Trips</a></div>` : ''}
+            ${v.vehicleId || v.gpsDeviceId ? `<div class="vehicle-panel-foot">${v.gpsDeviceId ? `<a class="btn btn-sm" href="#/gps-device?id=${v.gpsDeviceId}">${icon('satellite')}Device</a>` : ''}${v.vehicleId ? `<a class="btn btn-sm" href="#/vehicles">${icon('truck')}Vehicles</a><a class="btn btn-sm" href="#/trips">${icon('route')}Trips</a>` : ''}</div>` : ''}
           </section>`;
         $('[data-close-panel]', panel).addEventListener('click', () => select(null));
     }

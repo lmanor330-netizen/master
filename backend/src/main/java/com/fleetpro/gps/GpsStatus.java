@@ -4,6 +4,8 @@ package com.fleetpro.gps;
 public enum GpsStatus {
     MOVING,
     PARKED,
+    /** Stopped with the ignition on (only for devices that report ignition). */
+    IDLING,
     OFFLINE,
     /** Online but no position has been reported yet. */
     UNKNOWN

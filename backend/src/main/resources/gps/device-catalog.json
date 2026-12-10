@@ -1,0 +1,42 @@
+{
+  "note": "Every model listed here is named in the Traccar server's decoder for the given protocol (traccar/traccar master, src/main/java/org/traccar/protocol). Models that are not listed are not guessed: the user chooses the protocol their device's documentation names.",
+  "manufacturers": [
+    {
+      "id": "teltonika",
+      "name": "Teltonika",
+      "protocol": "teltonika",
+      "source": "TeltonikaProtocolDecoder",
+      "models": ["FMB003", "TAT100"],
+      "configTool": "Teltonika Configurator"
+    },
+    {
+      "id": "concox",
+      "name": "Concox / Jimi IoT",
+      "protocol": "gt06",
+      "source": "Gt06ProtocolDecoder",
+      "models": ["GT06", "JM-VL03", "JM-LL301", "GK310", "VL103", "VL512", "LL303"]
+    },
+    {
+      "id": "queclink",
+      "name": "Queclink",
+      "protocol": "gl200",
+      "source": "Gl200TextProtocolDecoder",
+      "models": ["GV55", "GV55W", "GV200", "GV300", "GV300W", "GV350M", "GV500", "GV50M", "GV600M", "GV600W",
+        "GV65", "GL300", "GL320M", "GL500", "GMT100"]
+    },
+    {
+      "id": "meitrack",
+      "name": "Meitrack",
+      "protocol": "meitrack",
+      "source": "MeitrackProtocolDecoder",
+      "models": ["MVT100", "MVT340", "MVT380", "MVT600", "MVT800", "T1", "T3", "MT90", "MT90G", "TC68", "TC68S"]
+    },
+    {
+      "id": "suntech",
+      "name": "Suntech",
+      "protocol": "suntech",
+      "source": "SuntechProtocolDecoder",
+      "models": ["ST500", "ST600"]
+    }
+  ]
+}

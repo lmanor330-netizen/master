@@ -9,6 +9,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.fleetpro.gps.TraccarSnapshotCache;
+import com.fleetpro.gps.device.GpsPermissionService;
+import com.fleetpro.gps.device.GpsServerConfigService;
+
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 
@@ -19,10 +23,38 @@ public class SettingsController {
 
     private final TraccarSettingsService traccar;
     private final SettingsService settings;
+    private final GpsServerConfigService gpsServer;
+    private final GpsPermissionService gpsPermissions;
+    private final TraccarSnapshotCache gpsCache;
 
-    public SettingsController(TraccarSettingsService traccar, SettingsService settings) {
+    public SettingsController(TraccarSettingsService traccar, SettingsService settings,
+            GpsServerConfigService gpsServer, GpsPermissionService gpsPermissions, TraccarSnapshotCache gpsCache) {
         this.traccar = traccar;
         this.settings = settings;
+        this.gpsServer = gpsServer;
+        this.gpsPermissions = gpsPermissions;
+        this.gpsCache = gpsCache;
+    }
+
+    public record GpsServerRequest(@Size(max = 253) String deviceHost, @Size(max = 300) String clientUrl,
+            @Size(max = 2000) String protocolPorts) {
+    }
+
+    /** Where devices send data (separate from the Traccar API URL). */
+    @GetMapping("/gps")
+    public GpsServerConfigService.ServerInfo gps() {
+        return gpsServer.info();
+    }
+
+    @PutMapping("/gps")
+    public GpsServerConfigService.ServerInfo saveGps(@Valid @RequestBody GpsServerRequest body, Authentication auth) {
+        return gpsServer.save(body.deviceHost(), body.clientUrl(), body.protocolPorts(), auth.getName());
+    }
+
+    /** Whether FleetPro's GPS server account may register devices. Read-only check; changes nothing. */
+    @PostMapping("/gps/permissions")
+    public GpsPermissionService.Capability checkGpsPermissions() {
+        return gpsPermissions.check();
     }
 
     public record TraccarSettingsRequest(@Size(max = 500) String url, @Size(max = 150) String email,
@@ -41,12 +73,18 @@ public class SettingsController {
     @PutMapping("/traccar")
     public TraccarSettingsService.TraccarSettingsView saveTraccar(@Valid @RequestBody TraccarSettingsRequest body,
             Authentication auth) {
-        return traccar.save(body.url(), body.email(), body.password(), auth.getName());
+        var view = traccar.save(body.url(), body.email(), body.password(), auth.getName());
+        gpsPermissions.invalidate();
+        gpsCache.invalidate();
+        return view;
     }
 
     @DeleteMapping("/traccar")
     public TraccarSettingsService.TraccarSettingsView clearTraccar(Authentication auth) {
-        return traccar.clear(auth.getName());
+        var view = traccar.clear(auth.getName());
+        gpsPermissions.invalidate();
+        gpsCache.invalidate();
+        return view;
     }
 
     @PostMapping("/traccar/test")

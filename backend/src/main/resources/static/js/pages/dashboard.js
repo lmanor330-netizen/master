@@ -84,6 +84,7 @@ export function render(container, { meta }) {
         statusChart?.destroy();
         const segments = [
             { label: 'Moving', value: c.moving, cls: 's-moving' },
+            { label: 'Idling', value: c.idling ?? 0, cls: 's-idling' },
             { label: 'Parked', value: c.parked, cls: 's-parked' },
             { label: 'Offline', value: c.offline, cls: 's-offline' },
             { label: 'Unknown', value: c.unknown, cls: 's-unknown' },

@@ -20,6 +20,8 @@ fleetpro:
   encryption-key: "test-encryption-key-0123456789abcdef-0123456789"
   cors:
     allowed-origins: ""
+  gps:
+    auto-sync: false
 logging:
   level:
     org.hibernate.SQL: WARN

@@ -29,7 +29,13 @@ export const NAVIGATION = [
         label: 'Overview',
         items: [
             { route: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard', title: 'Dashboard', subtitle: 'Fleet performance at a glance' },
+        ],
+    },
+    {
+        label: 'GPS & Telematics',
+        items: [
             { route: 'live', label: 'Live Tracking', icon: 'map', title: 'Live Tracking', subtitle: 'Real-time GPS positions, refreshed every 15 seconds' },
+            { route: 'gps-devices', label: 'GPS Devices', icon: 'satellite', title: 'GPS Devices', subtitle: 'Register, connect and manage trackers and phones' },
         ],
     },
     {
@@ -62,17 +68,45 @@ export const NAVIGATION = [
     },
 ];
 
+/**
+ * Pages reached from another page rather than the sidebar. `parent` is highlighted in the sidebar and shown
+ * in the breadcrumbs.
+ */
+export const SUB_PAGES = {
+    'gps-connect': { parent: 'gps-devices', title: 'Connect GPS device', subtitle: 'Register a tracker or phone and verify that it sends GPS data' },
+    'gps-device': { parent: 'gps-devices', title: 'Device details', subtitle: 'Connection, configuration and history of a GPS device' },
+};
+
+/** GPS device wizard and status polling. */
+export const GPS = {
+    /** How often the connection check runs while the verification step is open. */
+    verifyPollMs: 5000,
+    /** Device types offered in the connect wizard. */
+    deviceTypes: [
+        { value: 'TRACKER', label: 'Physical GPS tracker', icon: 'cpu', text: 'A tracker installed in the vehicle (Teltonika, Concox, Queclink, Meitrack, Suntech and other Traccar-supported devices). Identified by its IMEI.' },
+        { value: 'ANDROID', label: 'Android phone', icon: 'smartphone', text: "The driver's Android phone with the free Traccar Client app. Good for trials and small fleets." },
+        { value: 'IPHONE', label: 'iPhone', icon: 'tablet-smartphone', text: "The driver's iPhone with the free Traccar Client app from the App Store." },
+    ],
+};
+
 /** Status → badge tone. Tones map to .badge.success / .warning / .error / .info / .primary / .violet in components.css. */
 export const STATUS_TONES = {
     // live GPS
-    MOVING: 'success', PARKED: 'warning', OFFLINE: 'error', UNKNOWN: '', NO_GPS: 'violet',
+    MOVING: 'success', PARKED: 'warning', IDLING: 'info', OFFLINE: 'error', UNKNOWN: '', NO_GPS: 'violet',
+    // GPS devices
+    ONLINE: 'success', CONNECTED: 'success', AWAITING_DATA: 'info', PENDING: 'warning', MISSING: 'error', DISCOVERED: 'violet',
+    TRACKER: '', ANDROID: '', IPHONE: '',
     // records
     ACTIVE: 'success', INACTIVE: '', IN_MAINTENANCE: 'warning', ON_LEAVE: 'info',
     PLANNED: 'info', IN_PROGRESS: 'primary', COMPLETED: 'success', CANCELLED: '',
     SCHEDULED: 'info', OVERDUE: 'error', EXPIRED: 'error', DUE_SOON: 'warning',
 };
 
-export const STATUS_LABELS = { NO_GPS: 'No GPS', IN_PROGRESS: 'In progress', DUE_SOON: 'Due soon' };
+export const STATUS_LABELS = {
+    NO_GPS: 'No GPS', IN_PROGRESS: 'In progress', DUE_SOON: 'Due soon',
+    AWAITING_DATA: 'Awaiting data', PENDING: 'Not registered', DISCOVERED: 'Found on server', MISSING: 'Missing on server',
+    TRACKER: 'GPS tracker', ANDROID: 'Android', IPHONE: 'iPhone',
+};
 
 /** Accent presets offered in Settings → Appearance. */
 export const ACCENT_PRESETS = ['#2563EB', '#4F46E5', '#7C3AED', '#0891B2', '#0F766E', '#15803D', '#EA580C', '#DB2777'];

@@ -108,13 +108,15 @@ public class GpsService {
             return GpsStatus.UNKNOWN;
         }
         Object motion = position.attributes().get("motion");
-        if (motion instanceof Boolean moving) {
-            return moving ? GpsStatus.MOVING : GpsStatus.PARKED;
+        boolean moving = motion instanceof Boolean m ? m : knotsToKmh(position.speed()) >= MOVING_THRESHOLD_KMH;
+        if (moving) {
+            return GpsStatus.MOVING;
         }
-        return knotsToKmh(position.speed()) >= MOVING_THRESHOLD_KMH ? GpsStatus.MOVING : GpsStatus.PARKED;
+        // Idling needs a real ignition reading; it is never inferred.
+        return Boolean.TRUE.equals(position.attributes().get("ignition")) ? GpsStatus.IDLING : GpsStatus.PARKED;
     }
 
-    static double knotsToKmh(Double knots) {
+    public static double knotsToKmh(Double knots) {
         if (knots == null || knots.isNaN() || knots < 0) {
             return 0.0;
         }
