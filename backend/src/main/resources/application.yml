@@ -81,6 +81,16 @@ fleetpro:
   encryption-key: ${FLEETPRO_ENCRYPTION_KEY:}
   cors:
     allowed-origins: ${FLEETPRO_CORS_ALLOWED_ORIGINS:}
+  # Where GPS devices send data. Separate from TRACCAR_URL (the REST API only the backend uses).
+  # Values saved in Settings → Traccar GPS take precedence. Empty = derived from the TRACCAR_URL host.
+  gps:
+    device-host: ${GPS_DEVICE_HOST:}
+    client-url: ${GPS_CLIENT_URL:}
+    protocol-ports: ${GPS_PROTOCOL_PORTS:}
+    share-user-ids: ${GPS_SHARE_USER_IDS:}
+    auto-sync: ${GPS_AUTO_SYNC:true}
+    sync-interval: ${GPS_SYNC_INTERVAL:2m}
+    stale-after: ${GPS_STALE_AFTER:30m}
 
 logging:
   level:

@@ -1,7 +1,7 @@
 // Application shell: sidebar navigation, header (breadcrumbs, GPS status, notifications, theme, user menu).
 // Everything is generated from NAVIGATION and APP in config.js.
 import { api } from './api.js';
-import { APP, NAVIGATION } from './config.js';
+import { APP, NAVIGATION, SUB_PAGES } from './config.js';
 import { effectiveTheme, onThemeChange, setAccent, setTheme } from './theme.js';
 import { $, $$, avatarHtml, dropdown, esc, fmtAgo, icon, label, state } from './ui.js';
 
@@ -24,6 +24,11 @@ export const pageMeta = (route) => {
     for (const group of NAVIGATION) {
         const item = group.items.find((i) => i.route === route);
         if (item) return { ...item, group: group.label };
+    }
+    const sub = SUB_PAGES[route];
+    if (sub) {
+        const parent = pageMeta(sub.parent);
+        return parent ? { ...sub, route, group: parent.group, parentMeta: parent } : null;
     }
     return null;
 };
@@ -133,8 +138,9 @@ export function applyBranding() {
 
 export function setActiveRoute(route) {
     const meta = pageMeta(route);
+    const navRoute = meta.parentMeta ? meta.parentMeta.route : route;
     $$('#nav .nav-link').forEach((a) => {
-        const active = a.dataset.route === route;
+        const active = a.dataset.route === navRoute;
         a.classList.toggle('is-active', active);
         if (active) a.setAttribute('aria-current', 'page');
         else a.removeAttribute('aria-current');
@@ -143,6 +149,7 @@ export function setActiveRoute(route) {
     $('#menu-toggle').setAttribute('aria-expanded', 'false');
     $('#page-title').textContent = meta.title;
     $('#breadcrumbs').innerHTML = `<a href="#/${APP.defaultRoute}">${esc(APP.productName)}</a>${icon('chevron-right')}<span>${esc(meta.group)}</span>
+        ${meta.parentMeta ? `${icon('chevron-right')}<a href="#/${meta.parentMeta.route}">${esc(meta.parentMeta.title)}</a>` : ''}
         ${meta.title !== meta.group ? `${icon('chevron-right')}<span aria-current="page">${esc(meta.title)}</span>` : ''}`;
     document.title = `${meta.title} · ${APP.productName}`;
     return meta;

@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +23,7 @@ import com.fleetpro.common.ConflictException;
 import com.fleetpro.common.NotFoundException;
 import com.fleetpro.traccar.TraccarException;
 import com.fleetpro.gps.GpsDeviceNotFoundException;
+import com.fleetpro.gps.device.GpsServerException;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -81,6 +83,30 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({MethodArgumentTypeMismatchException.class, HandlerMethodValidationException.class})
     ResponseEntity<ApiError> badRequest(Exception e, HttpServletRequest request) {
         return build(HttpStatus.BAD_REQUEST, "Invalid request parameter", request);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<ApiError> forbidden(AccessDeniedException e, HttpServletRequest request) {
+        return build(HttpStatus.FORBIDDEN, e.getMessage(), request);
+    }
+
+    /** A device operation the GPS server refused; the message says what to do. */
+    @ExceptionHandler(GpsServerException.class)
+    ResponseEntity<ApiError> gpsServer(GpsServerException e, HttpServletRequest request) {
+        TraccarException reason = e.reason();
+        HttpStatus status;
+        if (reason instanceof TraccarException.DuplicateIdentifier || reason instanceof TraccarException.DeviceNotFound) {
+            status = HttpStatus.CONFLICT;
+        } else if (reason instanceof TraccarException.InvalidRequest) {
+            status = HttpStatus.BAD_REQUEST;
+        } else if (reason instanceof TraccarException.Timeout) {
+            status = HttpStatus.GATEWAY_TIMEOUT;
+        } else if (reason instanceof TraccarException.Unavailable || reason instanceof TraccarException.NotConfigured) {
+            status = HttpStatus.SERVICE_UNAVAILABLE;
+        } else {
+            status = HttpStatus.BAD_GATEWAY;
+        }
+        return build(status, e.getMessage(), request);
     }
 
     @ExceptionHandler(TraccarException.NotConfigured.class)

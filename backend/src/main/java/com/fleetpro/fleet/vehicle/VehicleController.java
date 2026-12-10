@@ -3,6 +3,7 @@ package com.fleetpro.fleet.vehicle;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -52,13 +53,14 @@ public class VehicleController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public VehicleResponse create(@Valid @RequestBody VehicleRequest request) {
-        return service.create(request);
+    public VehicleResponse create(@Valid @RequestBody VehicleRequest request, Authentication auth) {
+        return service.create(request, auth.getName());
     }
 
     @PutMapping("/{id}")
-    public VehicleResponse update(@PathVariable long id, @Valid @RequestBody VehicleRequest request) {
-        return service.update(id, request);
+    public VehicleResponse update(@PathVariable long id, @Valid @RequestBody VehicleRequest request,
+            Authentication auth) {
+        return service.update(id, request, auth.getName());
     }
 
     @DeleteMapping("/{id}")

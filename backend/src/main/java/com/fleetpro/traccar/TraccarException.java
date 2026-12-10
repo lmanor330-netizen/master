@@ -50,4 +50,35 @@ public class TraccarException extends RuntimeException {
             super(message);
         }
     }
+
+    /**
+     * The integration user may read but not create, change or delete devices (Traccar user or server is
+     * read-only, device editing is disabled, or the device limit is reached).
+     */
+    public static class PermissionDenied extends TraccarException {
+        public PermissionDenied() {
+            super("The GPS server account used by FleetPro is not allowed to manage devices");
+        }
+    }
+
+    /** Another device on the GPS server already uses this identifier. */
+    public static class DuplicateIdentifier extends TraccarException {
+        public DuplicateIdentifier() {
+            super("This device identifier is already registered on the GPS server");
+        }
+    }
+
+    /** The GPS server rejected the device details. */
+    public static class InvalidRequest extends TraccarException {
+        public InvalidRequest() {
+            super("The GPS server rejected the device details");
+        }
+    }
+
+    /** The device no longer exists on the GPS server (or is not visible to the integration user). */
+    public static class DeviceNotFound extends TraccarException {
+        public DeviceNotFound() {
+            super("The device was not found on the GPS server");
+        }
+    }
 }

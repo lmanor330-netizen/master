@@ -14,7 +14,11 @@ import {
  *   defaultSort: 'key,dir',
  *   fields(item) -> Promise<field specs>, toForm(item), toRequest(values, item), defaults(),
  *   view(item, { reload, edit, remove }), rowActions(item) -> [{ label, iconName, onClick(item, reload) }],
- *   onChange(), before: html above the table card, title: card title
+ *   onChange(), before: html above the table card, title: card title,
+ *   addLabel: text of the add button, onAdd(): replaces the add form (e.g. open a wizard), onEdit(item, reload),
+ *   onDelete(item, reload): replaces the delete confirmation, toPage(response): list response -> page
+ *   (for endpoints that wrap the page), onData(response): called with every list response,
+ *   rowLink(item): when set, clicking a row opens this URL instead of the details panel
  * }
  * Returns { reload, destroy, setFilter(name, value) }.
  */
@@ -23,6 +27,7 @@ export function crudPage(container, config) {
     const query = { q: '', page: 0, size: APP.defaultPageSize, sort: config.defaultSort || '' };
     for (const f of config.filters || []) query[f.name] = f.initial ?? '';
     const cols = config.columns.length + 1;
+    const addLabel = config.addLabel || `Add ${config.singular}`;
 
     container.innerHTML = `
       ${config.before || ''}
@@ -33,7 +38,7 @@ export function crudPage(container, config) {
           </label>
           ${(config.filters || []).map(filterHtml).join('')}
           <button type="button" class="btn btn-ghost" data-clear hidden>${icon('x')}Clear</button>
-          ${canEdit ? `<button type="button" class="btn btn-primary" data-add>${icon('plus')}Add ${esc(config.singular)}</button>` : ''}
+          ${canEdit ? `<button type="button" class="btn btn-primary" data-add>${icon('plus')}${esc(addLabel)}</button>` : ''}
         </div>
         <div class="table-wrap">
           <table class="data">
@@ -59,8 +64,10 @@ export function crudPage(container, config) {
         $('[data-clear]', card).hidden = !filtered();
         updateSortHeaders();
         try {
-            const page = await api(config.endpoint, { query });
+            const response = await api(config.endpoint, { query });
             if (destroyed || id !== requestId) return;
+            const page = config.toPage ? config.toPage(response) : response;
+            config.onData?.(response);
             items = page.items;
             if (!items.length) {
                 tbody.innerHTML = rowState(cols, filtered()
@@ -68,7 +75,7 @@ export function crudPage(container, config) {
                         action: `<button type="button" class="btn btn-sm" data-clear-empty>${icon('x')}Clear filters</button>` })
                     : emptyHtml(canEdit ? `Add your first ${config.singular} to get started.` : `No ${config.plural} have been added yet.`,
                         { title: `No ${config.plural} yet`, iconName: config.emptyIcon || 'package',
-                            action: canEdit ? `<button type="button" class="btn btn-primary btn-sm" data-add>${icon('plus')}Add ${esc(config.singular)}</button>` : '' }));
+                            action: canEdit ? `<button type="button" class="btn btn-primary btn-sm" data-add>${icon('plus')}${esc(addLabel)}</button>` : '' }));
             } else {
                 tbody.innerHTML = items.map((item, i) => `<tr class="is-clickable" data-row="${i}">
                     ${config.columns.map((c) => `<td class="${c.className || ''}">${c.render(item)}</td>`).join('')}
@@ -121,6 +128,14 @@ export function crudPage(container, config) {
     }
 
     async function edit(item) {
+        if (!item && config.onAdd) {
+            config.onAdd();
+            return;
+        }
+        if (item && config.onEdit) {
+            config.onEdit(item, load);
+            return;
+        }
         let fields;
         try {
             fields = await config.fields(item);
@@ -149,6 +164,10 @@ export function crudPage(container, config) {
     }
 
     async function remove(item) {
+        if (config.onDelete) {
+            config.onDelete(item, load);
+            return;
+        }
         if (!(await confirmDialog(`Delete this ${config.singular}? This cannot be undone.`, 'Delete', { title: `Delete ${config.singular}` }))) return;
         try {
             await api(`${config.endpoint}/${item.id}`, { method: 'DELETE' });
@@ -192,7 +211,12 @@ export function crudPage(container, config) {
         else if (target.dataset.action !== undefined) {
             const [i, j] = target.dataset.action.split(':').map(Number);
             config.rowActions(items[i])[j].onClick(items[i], load);
-        } else if (target.dataset.row !== undefined && !e.target.closest('a')) view(items[Number(target.dataset.row)]);
+        } else if (target.dataset.row !== undefined && !e.target.closest('a')) {
+            const item = items[Number(target.dataset.row)];
+            const link = config.rowLink?.(item);
+            if (link) window.location.hash = link;
+            else view(item);
+        }
     });
 
     $('[data-q]', card).addEventListener('input', debounce((e) => {

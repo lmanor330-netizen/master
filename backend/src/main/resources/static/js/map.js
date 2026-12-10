@@ -1,7 +1,7 @@
 // Leaflet fleet map shared by the Dashboard and Live Tracking pages.
 import { badge, demoBadge, esc, fmtAgo, fmtDateTime, fmtNumber, icon } from './ui.js';
 
-const STATUS_CLASS = { MOVING: 'moving', PARKED: 'parked', OFFLINE: 'offline' };
+const STATUS_CLASS = { MOVING: 'moving', IDLING: 'idling', PARKED: 'parked', OFFLINE: 'offline' };
 /** Map start view before any vehicle is known (change to your region). */
 export const DEFAULT_VIEW = { center: [10.8, 79], zoom: 7 };
 
@@ -30,8 +30,9 @@ function popupHtml(v) {
         ${v.name && v.registrationNumber ? `<p>${esc(v.name)}</p>` : ''}
         <p>${badge(v.status)} <strong>${esc(speedText(v))}</strong></p>
         <p>Driver: <strong>${esc(v.driverName || '—')}</strong></p>
+        ${v.deviceName ? `<p>Device: <strong>${esc(v.deviceName)}</strong></p>` : ''}
         <p>${esc(locationText(v))}</p>
-        <p>Updated ${esc(fmtAgo(v.lastUpdate))} · ${esc(fmtDateTime(v.lastUpdate))}</p>
+        <p>GPS position ${esc(fmtAgo(v.lastFix || v.lastUpdate))} · ${esc(fmtDateTime(v.lastFix || v.lastUpdate))}${v.positionStale ? ' <strong>(stale)</strong>' : ''}</p>
         ${v.demo ? '<p><em>Simulated position, not real GPS data.</em></p>' : ''}
       </div>`;
 }
@@ -57,11 +58,18 @@ export class FleetMap {
             // OpenStreetMap's tile usage policy requires a Referer; send the site origin only.
             referrerPolicy: 'strict-origin-when-cross-origin',
         }).addTo(this.map);
+        // Marker clustering keeps large fleets readable; plain layer if the plugin failed to load.
+        this.layer = (L.markerClusterGroup
+            ? L.markerClusterGroup({
+                showCoverageOnHover: false, maxClusterRadius: 45, disableClusteringAtZoom: 16, chunkedLoading: true,
+                iconCreateFunction: clusterIcon,
+            })
+            : L.layerGroup()).addTo(this.map);
     }
 
     markerIcon(v, key) {
         const cls = `vmarker ${statusClass(v)}${v.demo ? ' demo' : ''}${key === this.selected ? ' is-selected' : ''}`;
-        return L.divIcon({ className: 'vmarker-wrap', html: `<div class="${cls}">${icon(v.status === 'MOVING' ? 'navigation' : 'truck')}</div>`, iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14] });
+        return L.divIcon({ className: 'vmarker-wrap', html: `<div class="${cls}">${icon(v.status === 'MOVING' ? 'navigation' : v.status === 'IDLING' ? 'power' : 'truck')}</div>`, iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14] });
     }
 
     update(vehicles) {
@@ -74,20 +82,26 @@ export class FleetMap {
             this.vehicles.set(key, v);
             let marker = this.markers.get(key);
             if (marker) {
-                marker.setLatLng([v.latitude, v.longitude]);
+                const old = marker.getLatLng();
+                if (old.lat !== v.latitude || old.lng !== v.longitude) {
+                    // Clustered markers must be re-added to move between clusters.
+                    this.layer.removeLayer(marker);
+                    marker.setLatLng([v.latitude, v.longitude]);
+                    this.layer.addLayer(marker);
+                }
                 marker.setIcon(this.markerIcon(v, key));
                 if (this.popups) marker.setPopupContent(popupHtml(v));
             } else {
                 marker = L.marker([v.latitude, v.longitude], { icon: this.markerIcon(v, key), title: vehicleTitle(v), keyboard: true, riseOnHover: true });
                 if (this.popups) marker.bindPopup(popupHtml(v));
                 marker.on('click', () => this.onSelect?.(key, this.vehicles.get(key)));
-                marker.addTo(this.map);
+                this.layer.addLayer(marker);
                 this.markers.set(key, marker);
             }
         }
         for (const [key, marker] of this.markers) {
             if (!seen.has(key)) {
-                marker.remove();
+                this.layer.removeLayer(marker);
                 this.markers.delete(key);
                 this.vehicles.delete(key);
             }
@@ -118,8 +132,14 @@ export class FleetMap {
         const marker = this.markers.get(key);
         if (!marker || !this.map) return false;
         this.select(key);
-        this.map.setView(marker.getLatLng(), Math.max(this.map.getZoom(), 14));
-        if (popup) marker.openPopup();
+        const show = () => {
+            if (!this.map) return;
+            this.map.setView(marker.getLatLng(), Math.max(this.map.getZoom(), 16));
+            if (popup) marker.openPopup();
+        };
+        if (this.layer.zoomToShowLayer && !this.layer.getVisibleParent?.(marker)) show();
+        else if (this.layer.zoomToShowLayer) this.layer.zoomToShowLayer(marker, show);
+        else show();
         return true;
     }
 
@@ -137,8 +157,20 @@ export class FleetMap {
     }
 }
 
+/** Cluster bubble: vehicle count, coloured by whether any vehicle in it is moving. */
+function clusterIcon(cluster) {
+    const children = cluster.getAllChildMarkers();
+    const count = children.length;
+    const moving = children.some((m) => m.options.icon?.options?.html?.includes('vmarker moving'));
+    const size = count < 10 ? 'sm' : count < 50 ? 'md' : 'lg';
+    const px = { sm: 34, md: 40, lg: 48 }[size];
+    return L.divIcon({ className: 'vcluster-wrap', html: `<div class="vcluster ${size}${moving ? ' has-moving' : ''}"><span>${count}</span></div>`,
+        iconSize: [px, px] });
+}
+
 export const LEGEND = `<div class="map-legend">
     <span><i class="moving"></i>Moving</span>
+    <span><i class="idling"></i>Idling</span>
     <span><i class="parked"></i>Parked</span>
     <span><i class="offline"></i>Offline</span>
     <span><i class="unknown"></i>Unknown</span>

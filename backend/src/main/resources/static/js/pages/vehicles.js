@@ -3,7 +3,7 @@ import { crudPage } from '../crud.js';
 import { hasPosition, locationText, speedText } from '../map.js';
 import { refreshAlerts } from '../shell.js';
 import {
-    $, $$, avatarHtml, badge, demoBadge, detailsDrawer, entityHtml, esc, fmtAgo, fmtKm, fmtNumber, formDialog, icon, kpiHtml, label, options, setKpi, state, toast,
+    $, $$, avatarHtml, badge, confirmDialog, demoBadge, detailsDrawer, entityHtml, esc, fmtAgo, fmtKm, fmtNumber, formDialog, icon, kpiHtml, label, options, setKpi, toast,
 } from '../ui.js';
 import { kpiRow, liveByVehicle, loadSummary, pageHead } from './common.js';
 
@@ -15,17 +15,20 @@ const STATUSES = ['ACTIVE', 'IN_MAINTENANCE', 'INACTIVE'];
 const toRequest = (v, changes = {}) => ({
     registrationNumber: v.registrationNumber, name: v.name, vehicleType: v.vehicleType, make: v.make, model: v.model,
     manufactureYear: v.manufactureYear, fuelType: v.fuelType, capacityTonnes: v.capacityTonnes, odometerKm: v.odometerKm,
-    traccarDeviceId: v.traccarDeviceId, driverId: v.driver?.id ?? null, status: v.status, notes: v.notes, ...changes,
+    traccarDeviceId: v.traccarDeviceId, gpsDeviceId: v.gpsDevice?.id ?? null, driverId: v.driver?.id ?? null, status: v.status, notes: v.notes, ...changes,
 });
 
 export function render(container, { meta }) {
     let live = { source: null, map: new Map() };
 
     const gpsCell = (v) => {
-        if (!v.traccarDeviceId) return '<span class="muted">Not linked</span>';
+        const d = v.gpsDevice;
+        if (!d && !v.traccarDeviceId) return '<span class="muted">Not linked</span>';
+        const name = d ? esc(d.name) : `#${esc(v.traccarDeviceId)}`;
+        if (d && d.registrationStatus === 'PENDING') return `${badge('PENDING')}<div class="entity-sub">${name}</div>`;
         const l = live.map.get(v.id);
-        if (!l) return `<span class="tag">#${esc(v.traccarDeviceId)}</span>`;
-        return `${badge(l.status)}${live.source === 'DEMO' ? demoBadge() : ''}<div class="entity-sub">${esc(l.status === 'MOVING' ? speedText(l) : `Updated ${fmtAgo(l.lastUpdate)}`)}</div>`;
+        if (!l || l.status === 'NO_GPS') return `<span class="tag">${name}</span><div class="entity-sub">No GPS data yet</div>`;
+        return `${badge(l.status)}${live.source === 'DEMO' ? demoBadge() : ''}<div class="entity-sub">${name} · ${esc(l.status === 'MOVING' ? speedText(l) : `Updated ${fmtAgo(l.lastFix || l.lastUpdate)}`)}</div>`;
     };
 
     const summaryKpis = kpiRow([
@@ -59,21 +62,32 @@ export function render(container, { meta }) {
         ],
         rowActions: (v) => (v.driver ? [] : [{ label: 'Assign', iconName: 'user-plus', onClick: (item, reload) => assignDriver(item, reload) }]),
         fields: vehicleFields,
-        toForm: (v) => ({ ...v, driverId: v.driver?.id ?? null }),
+        toForm: (v) => ({ ...v, driverId: v.driver?.id ?? null, gpsDeviceId: v.gpsDevice?.id ?? null }),
         defaults: () => ({ vehicleType: 'TRUCK', fuelType: 'DIESEL', status: 'ACTIVE' }),
+        // Keep the current device link if the device list could not be loaded into the form.
+        toRequest: (values, item) => ('gpsDeviceId' in values ? values
+            : { ...values, gpsDeviceId: item?.gpsDevice?.id ?? null, traccarDeviceId: item?.traccarDeviceId ?? null }),
         onChange: () => { loadKpis(); refreshAlerts(); },
         view: (v, { edit, remove, canEdit, reload }) => {
             const l = live.map.get(v.id);
-            const gpsRows = v.traccarDeviceId ? [
-                ['Device', `<span class="tag">#${esc(v.traccarDeviceId)}</span>`],
+            const d = v.gpsDevice;
+            const gpsRows = d || v.traccarDeviceId ? [
+                ['Device', d ? `<a class="link" href="#/gps-device?id=${d.id}">${esc(d.name)}</a>${d.uniqueId ? ` <span class="muted mono">${esc(d.uniqueId)}</span>` : ''}${d.registrationStatus === 'PENDING' ? ` ${badge('PENDING')}` : ''}` : `<span class="tag">#${esc(v.traccarDeviceId)}</span>`],
                 ['Live status', l ? `${badge(l.status)}${live.source === 'DEMO' ? demoBadge() : ''}` : '<span class="muted">No live data</span>'],
                 ['Speed', l ? esc(speedText(l)) : null],
                 ['Location', l ? esc(locationText(l)) : null],
                 ['Last update', l?.lastUpdate ? esc(fmtAgo(l.lastUpdate)) : null],
-            ] : [['Device', '<span class="muted">No GPS device linked. Edit the vehicle to link a Traccar device.</span>']];
+            ] : [['Device', '<span class="muted">No GPS device linked. Use "Connect GPS device" below to add a tracker or phone.</span>']];
             const actions = [];
             if (l && hasPosition(l)) actions.push({ label: 'Show on map', iconName: 'map-pin', onClick: () => { window.location.hash = `#/live?vehicle=${v.id}`; } });
             if (canEdit) {
+                if (d) {
+                    actions.push({ label: 'Replace device', iconName: 'refresh-cw', onClick: () => chooseDevice(v, reload) });
+                    actions.push({ label: 'Unlink device', iconName: 'unlink', onClick: () => unlinkDevice(v, reload) });
+                } else {
+                    actions.push({ label: 'Connect GPS device', iconName: 'plug-zap', tone: 'primary', onClick: () => { window.location.hash = `#/gps-connect?vehicle=${v.id}`; } });
+                    actions.push({ label: 'Select existing device', iconName: 'link', onClick: () => chooseDevice(v, reload) });
+                }
                 actions.push({ label: v.driver ? 'Change driver' : 'Assign driver', iconName: 'user-plus', onClick: () => assignDriver(v, reload) });
                 actions.push({ label: 'Edit', iconName: 'pencil', tone: 'primary', onClick: edit });
                 actions.push({ label: 'Delete', iconName: 'trash-2', tone: 'danger', onClick: remove });
@@ -103,6 +117,55 @@ export function render(container, { meta }) {
         });
     }
 
+    /** Link one of the unassigned GPS devices (or replace the current one). */
+    async function chooseDevice(v, reload) {
+        let devices;
+        try {
+            devices = (await api('/api/gps-devices/options')).filter((x) => x.id !== v.gpsDevice?.id);
+        } catch (err) {
+            toast(err.message, 'error');
+            return;
+        }
+        if (!devices.length) {
+            formDialog({
+                title: `GPS device · ${v.registrationNumber}`,
+                submitLabel: 'Connect a new device',
+                intro: '<p class="form-intro">There are no unassigned GPS devices. Connect a new tracker or phone for this vehicle.</p>',
+                fields: [],
+                onSubmit: async () => { window.location.hash = `#/gps-connect?vehicle=${v.id}`; },
+            });
+            return;
+        }
+        formDialog({
+            title: `${v.gpsDevice ? 'Replace' : 'Select'} GPS device · ${v.registrationNumber}`,
+            submitLabel: v.gpsDevice ? 'Replace device' : 'Link device',
+            intro: v.gpsDevice ? `<p class="form-intro">${esc(v.gpsDevice.name)} will be unlinked and kept in FleetPro with its history.</p>` : '',
+            fields: [{
+                name: 'gpsDeviceId', label: 'Unassigned GPS device', type: 'select', numeric: true, required: true, full: true,
+                options: devices.map((x) => ({ value: x.id, label: `${x.name}${x.uniqueId ? ` · ${x.uniqueId}` : ''} (${label(x.state).toLowerCase()})` })),
+            }],
+            onSubmit: async ({ gpsDeviceId }) => {
+                await api(`/api/gps-devices/${gpsDeviceId}/vehicle`, { method: 'POST', body: { vehicleId: v.id, replaceExisting: true } });
+                toast('GPS device linked', 'success');
+                reload();
+                loadKpis();
+            },
+        });
+    }
+
+    async function unlinkDevice(v, reload) {
+        if (!(await confirmDialog(`Unlink ${v.gpsDevice.name} from ${v.registrationNumber}? The vehicle stops showing live positions until another device is linked. History is kept.`,
+            'Unlink', { title: 'Unlink GPS device', tone: 'primary' }))) return;
+        try {
+            await api(`/api/gps-devices/${v.gpsDevice.id}/vehicle`, { method: 'DELETE' });
+            toast('GPS device unlinked', 'success');
+            reload();
+            loadKpis();
+        } catch (err) {
+            toast(err.message, 'error');
+        }
+    }
+
     const kpiRoot = $('[data-summary]', container);
     async function loadKpis() {
         try {
@@ -111,7 +174,7 @@ export function render(container, { meta }) {
             setKpi(kpiRoot, 'total', fmtNumber(s.total), `${fmtNumber(s.inactive)} inactive`);
             setKpi(kpiRoot, 'active', fmtNumber(s.active), pct(s.active));
             setKpi(kpiRoot, 'maint', fmtNumber(s.inMaintenance), pct(s.inMaintenance));
-            setKpi(kpiRoot, 'gps', fmtNumber(s.gpsLinked), s.total ? `${fmtNumber(s.total - s.gpsLinked)} without GPS` : 'Link Traccar devices');
+            setKpi(kpiRoot, 'gps', fmtNumber(s.gpsLinked), s.total ? `${fmtNumber(s.total - s.gpsLinked)} without GPS` : 'Connect GPS devices');
             setKpi(kpiRoot, 'driver', fmtNumber(s.withDriver), s.total ? `${fmtNumber(s.total - s.withDriver)} unassigned` : '—');
         } catch {
             $$('[data-kpi] [data-value]', kpiRoot).forEach((el) => { el.textContent = '—'; });
@@ -173,30 +236,18 @@ async function vehicleFields(vehicle) {
         label: `${d.name}${assigned.has(d.id) ? ` — assigned to ${assigned.get(d.id)}` : ''}${d.status !== 'ACTIVE' ? ` (${label(d.status).toLowerCase()})` : ''}`,
     }));
 
-    // Offer Traccar devices when Traccar is reachable; otherwise allow typing the device ID.
-    let deviceField = {
-        name: 'traccarDeviceId', label: 'GPS device ID (Traccar)', type: 'number', min: 1, step: 1,
-        hint: state.config.traccarConfigured ? 'Traccar could not be reached; enter the device ID manually.'
-            : 'Traccar is not configured yet; you can enter the device ID now or later.',
-    };
-    if (state.config.traccarConfigured) {
-        try {
-            const devices = await api('/api/gps/devices');
-            const linked = new Map(vehicles.filter((v) => v.traccarDeviceId && v.id !== vehicle?.id).map((v) => [v.traccarDeviceId, v.registrationNumber]));
-            deviceField = {
-                name: 'traccarDeviceId', label: 'GPS device (Traccar)', type: 'select', numeric: true, blankLabel: '— No GPS device —',
-                options: devices.map((d) => ({
-                    value: d.id,
-                    label: `${d.name} · ${d.uniqueId}${linked.has(d.id) ? ` — linked to ${linked.get(d.id)}` : ''}`,
-                })),
-                hint: 'Devices come from your Traccar server.',
-            };
-            if (vehicle?.traccarDeviceId && !devices.some((d) => d.id === vehicle.traccarDeviceId)) {
-                deviceField.options.push({ value: vehicle.traccarDeviceId, label: `#${vehicle.traccarDeviceId} (not found in Traccar)` });
-            }
-        } catch {
-            // keep the manual field
-        }
+    // FleetPro GPS devices: unassigned ones plus the vehicle's own. New devices are added with the connect wizard.
+    let deviceField;
+    try {
+        const devices = await api('/api/gps-devices/options', { query: vehicle ? { vehicleId: vehicle.id } : {} });
+        deviceField = {
+            name: 'gpsDeviceId', label: 'GPS device', type: 'select', numeric: true, blankLabel: '— No GPS device —', full: true,
+            options: devices.map((d) => ({ value: d.id, label: `${d.name}${d.uniqueId ? ` · ${d.uniqueId}` : ''} (${label(d.state).toLowerCase()})` })),
+            hint: devices.length ? 'Only devices not linked to another vehicle are listed. To add a new tracker or phone, use GPS Devices → Connect device.'
+                : 'No unassigned GPS devices. Add one with GPS Devices → Connect device.',
+        };
+    } catch {
+        deviceField = { type: 'section', label: 'GPS devices could not be loaded; the current link is kept.' };
     }
     return [
         { type: 'section', label: 'Vehicle' },
