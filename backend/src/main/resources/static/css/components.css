@@ -308,7 +308,7 @@ dialog.drawer {
 }
 dialog.drawer[open] { display: flex; flex-direction: column; animation: slide-in 200ms var(--ease); }
 .drawer-body { flex: 1; overflow-y: auto; padding: var(--space-5); }
-.drawer-foot { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border); }
+.drawer-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border); }
 .drawer-hero { display: flex; gap: var(--space-3); align-items: center; margin-bottom: var(--space-5); }
 .drawer-hero h3 { font-size: var(--text-lg); }
 @keyframes slide-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
