@@ -50,6 +50,7 @@ export function render(container, { meta }) {
             { label: 'Status', sort: 'status', render: (d) => badge(d.status) },
         ],
         fields: driverFields,
+        rowLink: (d) => `#/driver?id=${d.id}`,
         toForm: (d) => ({ ...d, vehicleId: d.vehicle?.id ?? null }),
         defaults: () => ({ status: 'ACTIVE' }),
         onChange: () => { loadKpis(); refreshAlerts(); },
@@ -119,6 +120,12 @@ async function driverFields(driver) {
         { type: 'section', label: 'Assignment' },
         { name: 'vehicleId', label: 'Assign to vehicle', type: 'select', numeric: true, options: vehicleOptions, blankLabel: '— Not assigned —',
             hint: 'Only vehicles without a driver are listed.' },
+        { type: 'section', label: 'Emergency contact & employment' },
+        { name: 'emergencyContactName', label: 'Emergency contact', maxlength: 150 },
+        { name: 'emergencyContactPhone', label: 'Emergency phone', type: 'tel', maxlength: 30, placeholder: '+91 90000 00000' },
+        { name: 'dateOfBirth', label: 'Date of birth', type: 'date' },
+        { name: 'joinedOn', label: 'Joined on', type: 'date' },
+        { name: 'monthlySalary', label: 'Monthly salary (₹)', type: 'number', min: 0, step: '0.01' },
         { name: 'notes', label: 'Notes', type: 'textarea', maxlength: 1000 },
     ];
 }

@@ -10,12 +10,13 @@ import { kpiRow, liveByVehicle, loadSummary, pageHead } from './common.js';
 const TYPES = ['TRUCK', 'TRAILER', 'TANKER', 'VAN', 'PICKUP', 'CAR', 'BUS', 'OTHER'];
 const FUELS = ['DIESEL', 'PETROL', 'CNG', 'LPG', 'ELECTRIC', 'OTHER'];
 const STATUSES = ['ACTIVE', 'IN_MAINTENANCE', 'INACTIVE'];
+const OWNERSHIP = ['OWNED', 'LEASED', 'HIRED', 'FINANCED'];
 
 /** Request body from a vehicle response (for quick actions that change one field). */
-const toRequest = (v, changes = {}) => ({
+export const toRequest = (v, changes = {}) => ({
     registrationNumber: v.registrationNumber, name: v.name, vehicleType: v.vehicleType, make: v.make, model: v.model,
     manufactureYear: v.manufactureYear, fuelType: v.fuelType, capacityTonnes: v.capacityTonnes, odometerKm: v.odometerKm,
-    traccarDeviceId: v.traccarDeviceId, gpsDeviceId: v.gpsDevice?.id ?? null, driverId: v.driver?.id ?? null, status: v.status, notes: v.notes, ...changes,
+    traccarDeviceId: v.traccarDeviceId, gpsDeviceId: v.gpsDevice?.id ?? null, driverId: v.driver?.id ?? null, status: v.status, notes: v.notes, details: v.details, ...changes,
 });
 
 export function render(container, { meta }) {
@@ -51,7 +52,9 @@ export function render(container, { meta }) {
             { name: 'status', label: 'Status', options: options(STATUSES) },
             { name: 'type', label: 'Type', options: options(TYPES) },
             { name: 'hasGps', label: 'GPS', options: [{ value: 'true', label: 'Linked' }, { value: 'false', label: 'Not linked' }] },
+            { name: 'archived', label: 'Records', options: [{ value: 'true', label: 'Archived' }], allLabel: 'Current' },
         ],
+        rowLink: (v) => `#/vehicle?id=${v.id}`,
         columns: [
             { label: 'Vehicle', sort: 'registrationNumber', render: (v) => entityHtml({ title: esc(v.registrationNumber), sub: esc(v.name || ''), iconName: 'truck' }) },
             { label: 'Type', sort: 'type', render: (v) => `${esc(label(v.vehicleType))}<div class="entity-sub">${esc([v.make, v.model].filter(Boolean).join(' ') || label(v.fuelType))}</div>` },
@@ -60,7 +63,9 @@ export function render(container, { meta }) {
             { label: 'Odometer', sort: 'odometer', className: 'num', render: (v) => fmtKm(v.odometerKm) },
             { label: 'Status', sort: 'status', render: (v) => badge(v.status) },
         ],
-        rowActions: (v) => (v.driver ? [] : [{ label: 'Assign', iconName: 'user-plus', onClick: (item, reload) => assignDriver(item, reload) }]),
+        rowActions: (v) => (v.archived ? [{ label: 'Restore', iconName: 'rotate-ccw', onClick: (item, reload) => restore(item, reload) }]
+            : v.driver ? [] : [{ label: 'Assign', iconName: 'user-plus', onClick: (item, reload) => assignDriver(item, reload) }]),
+        onDelete: (v, reload) => archiveOrDelete(v, reload),
         fields: vehicleFields,
         toForm: (v) => ({ ...v, driverId: v.driver?.id ?? null, gpsDeviceId: v.gpsDevice?.id ?? null }),
         defaults: () => ({ vehicleType: 'TRUCK', fuelType: 'DIESEL', status: 'ACTIVE' }),
@@ -79,6 +84,7 @@ export function render(container, { meta }) {
                 ['Last update', l?.lastUpdate ? esc(fmtAgo(l.lastUpdate)) : null],
             ] : [['Device', '<span class="muted">No GPS device linked. Use "Connect GPS device" below to add a tracker or phone.</span>']];
             const actions = [];
+            actions.push({ label: 'Open vehicle page', iconName: 'external-link', onClick: () => { window.location.hash = `#/vehicle?id=${v.id}`; } });
             if (l && hasPosition(l)) actions.push({ label: 'Show on map', iconName: 'map-pin', onClick: () => { window.location.hash = `#/live?vehicle=${v.id}`; } });
             if (canEdit) {
                 if (d) {
@@ -90,7 +96,7 @@ export function render(container, { meta }) {
                 }
                 actions.push({ label: v.driver ? 'Change driver' : 'Assign driver', iconName: 'user-plus', onClick: () => assignDriver(v, reload) });
                 actions.push({ label: 'Edit', iconName: 'pencil', tone: 'primary', onClick: edit });
-                actions.push({ label: 'Delete', iconName: 'trash-2', tone: 'danger', onClick: remove });
+                actions.push({ label: v.archived ? 'Delete' : 'Archive or delete', iconName: 'archive', tone: 'danger', onClick: remove });
             }
             return detailsDrawerFor(v, gpsRows, actions);
         },
@@ -151,6 +157,43 @@ export function render(container, { meta }) {
                 loadKpis();
             },
         });
+    }
+
+    /** Vehicles with trips, fuel or expenses are archived (history kept in reports); empty ones can be deleted. */
+    async function archiveOrDelete(v, reload) {
+        if (!v.archived) {
+            if (!(await confirmDialog(`Archive ${v.registrationNumber}? It disappears from lists and pickers, its driver is unassigned and its GPS device unlinked. All history stays in reports, and you can restore it later.`,
+                'Archive', { title: 'Archive vehicle', tone: 'primary' }))) return;
+            try {
+                await api(`/api/vehicles/${v.id}/archive`, { method: 'POST' });
+                toast(`${v.registrationNumber} archived`, 'success');
+                reload();
+                loadKpis();
+            } catch (err) {
+                toast(err.message, 'error');
+            }
+            return;
+        }
+        if (!(await confirmDialog(`Delete ${v.registrationNumber} permanently? Only vehicles without any trips, fuel, expenses or services can be deleted.`, 'Delete', { title: 'Delete vehicle' }))) return;
+        try {
+            await api(`/api/vehicles/${v.id}`, { method: 'DELETE' });
+            toast('Vehicle deleted', 'success');
+            reload();
+            loadKpis();
+        } catch (err) {
+            toast(err.message, 'error');
+        }
+    }
+
+    async function restore(v, reload) {
+        try {
+            await api(`/api/vehicles/${v.id}/restore`, { method: 'POST' });
+            toast(`${v.registrationNumber} restored`, 'success');
+            reload();
+            loadKpis();
+        } catch (err) {
+            toast(err.message, 'error');
+        }
     }
 
     async function unlinkDevice(v, reload) {
@@ -261,6 +304,19 @@ async function vehicleFields(vehicle) {
         { name: 'capacityTonnes', label: 'Capacity (tonnes)', type: 'number', min: 0, step: '0.01' },
         { name: 'odometerKm', label: 'Odometer (km)', type: 'number', min: 0, step: '0.1', hint: 'Updated automatically from trips, fuel and services.' },
         { name: 'status', label: 'Status', type: 'select', required: true, options: options(STATUSES) },
+        { type: 'section', label: 'Ownership & registration' },
+        { name: 'details.ownershipType', label: 'Ownership', type: 'select', options: options(OWNERSHIP) },
+        { name: 'details.ownerName', label: 'Registered owner', maxlength: 150 },
+        { name: 'details.chassisNumber', label: 'Chassis number', maxlength: 40 },
+        { name: 'details.engineNumber', label: 'Engine number', maxlength: 40 },
+        { name: 'details.registrationDate', label: 'Registration date', type: 'date' },
+        { name: 'details.registrationExpiry', label: 'Registration valid until', type: 'date' },
+        { name: 'details.purchaseDate', label: 'Purchase date', type: 'date' },
+        { name: 'details.purchasePrice', label: 'Purchase price (₹)', type: 'number', min: 0, step: '0.01' },
+        { type: 'section', label: 'Insurance' },
+        { name: 'details.insuranceProvider', label: 'Insurer', maxlength: 120 },
+        { name: 'details.insurancePolicyNumber', label: 'Policy number', maxlength: 60 },
+        { name: 'details.insuranceExpiry', label: 'Insurance valid until', type: 'date', hint: 'Reminders appear 30 days before. Upload the policy under Documents.' },
         { type: 'section', label: 'Assignment & GPS' },
         deviceField,
         { name: 'driverId', label: 'Assigned driver', type: 'select', numeric: true, options: driverOptions, blankLabel: '— No driver —' },

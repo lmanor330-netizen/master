@@ -191,6 +191,8 @@ p.hint { margin-top: calc(-1 * var(--space-2)); }
 .type-chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .type-chip .icon { color: var(--text-2); }
 .text-error { color: var(--error-text); }
+.text-success { color: var(--success-text); }
+.text-warning { color: var(--warning-text); }
 .bulk-result { max-height: 320px; overflow-y: auto; margin-top: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); }
 .danger-check { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: var(--space-4) 0 var(--space-2); color: var(--error-text); cursor: pointer; }
 .danger-check .hint { flex-basis: 100%; color: var(--text-2); }
@@ -271,3 +273,26 @@ p.hint { margin-top: calc(-1 * var(--space-2)); }
 }
 @media (max-width: 1280px) { table.data .hide-md { display: none; } }
 @media (max-width: 760px) { table.data .hide-sm { display: none; } }
+
+/* Small helper text and record detail pages ------------------------------------------------------- */
+.small { font-size: var(--text-sm); }
+.detail-hero { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-bottom: var(--space-4); }
+.detail-hero .grow { flex: 1 1 240px; min-width: 0; }
+.detail-hero h2 { margin: 0; font-size: var(--text-xl); }
+.detail-hero .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.detail-tabs { margin-bottom: var(--space-4); }
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-4); }
+.kv { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; gap: var(--space-2) var(--space-3); margin: 0; }
+.kv dt { color: var(--text-2); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.photo-strip { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.photo-strip img { width: 96px; height: 72px; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--border); }
+
+/* Print: reports and profitability print without the app chrome --------------------------------------- */
+@media print {
+  .sidebar, .sidebar-backdrop, .header, .toolbar, .pagination, .row-actions, [data-print], .btn, .tabs { display: none !important; }
+  .app, .main, .page { display: block !important; margin: 0 !important; padding: 0 !important; }
+  .card { break-inside: avoid; box-shadow: none !important; border: 1px solid #ccc !important; }
+  body { background: #fff !important; color: #000 !important; }
+}
+.plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }

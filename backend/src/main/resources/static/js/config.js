@@ -45,6 +45,7 @@ export const NAVIGATION = [
             { route: 'drivers', label: 'Drivers', icon: 'users', title: 'Drivers', subtitle: 'Driver records, licences and vehicle assignments' },
             { route: 'trips', label: 'Trips', icon: 'route', title: 'Trips', subtitle: 'Plan, dispatch and complete trips' },
             { route: 'maintenance', label: 'Maintenance', icon: 'wrench', title: 'Maintenance', subtitle: 'Service schedule, history and costs' },
+            { route: 'documents', label: 'Documents', icon: 'folder-open', title: 'Documents', subtitle: 'RC, insurance, fitness, PUC, permits, road tax and licences with expiry reminders' },
         ],
     },
     {
@@ -52,6 +53,7 @@ export const NAVIGATION = [
         items: [
             { route: 'fuel', label: 'Fuel', icon: 'fuel', title: 'Fuel Management', subtitle: 'Fill-ups, consumption and mileage' },
             { route: 'expenses', label: 'Expenses', icon: 'receipt', title: 'Expenses', subtitle: 'Tolls, repairs, insurance, permits and other costs' },
+            { route: 'profitability', label: 'Trip Profitability', icon: 'indian-rupee', title: 'Trip Profitability', subtitle: 'Revenue, costs and profit per trip and per vehicle' },
         ],
     },
     {
@@ -73,6 +75,8 @@ export const NAVIGATION = [
  * in the breadcrumbs.
  */
 export const SUB_PAGES = {
+    vehicle: { parent: 'vehicles', title: 'Vehicle', subtitle: 'Everything about one vehicle' },
+    driver: { parent: 'drivers', title: 'Driver', subtitle: 'Everything about one driver' },
     'gps-connect': { parent: 'gps-devices', title: 'Connect GPS device', subtitle: 'Register a tracker or phone and verify that it sends GPS data' },
     'gps-device': { parent: 'gps-devices', title: 'Device details', subtitle: 'Connection, configuration and history of a GPS device' },
 };
@@ -99,11 +103,12 @@ export const STATUS_TONES = {
     // records
     ACTIVE: 'success', INACTIVE: '', IN_MAINTENANCE: 'warning', ON_LEAVE: 'info',
     PLANNED: 'info', IN_PROGRESS: 'primary', COMPLETED: 'success', CANCELLED: '',
-    SCHEDULED: 'info', OVERDUE: 'error', EXPIRED: 'error', DUE_SOON: 'warning',
+    SCHEDULED: 'info', OVERDUE: 'error', EXPIRED: 'error', DUE_SOON: 'warning', VALID: 'success', RENEWED: '', ARCHIVED: '',
 };
 
 export const STATUS_LABELS = {
-    NO_GPS: 'No GPS', IN_PROGRESS: 'In progress', DUE_SOON: 'Due soon',
+    NO_GPS: 'No GPS', IN_PROGRESS: 'In progress', DUE_SOON: 'Due soon', NO_EXPIRY: 'No expiry', BANK_TRANSFER: 'Bank transfer',
+    FUEL_CARD: 'Fuel card', DRIVER_ADVANCE: 'Driver advance', UPI: 'UPI', RC: 'RC', PUC: 'PUC', ROAD_TAX: 'Road tax',
     AWAITING_DATA: 'Awaiting data', PENDING: 'Not registered', DISCOVERED: 'Found on server', MISSING: 'Missing on server',
     TRACKER: 'GPS tracker', ANDROID: 'Android', IPHONE: 'iPhone',
 };

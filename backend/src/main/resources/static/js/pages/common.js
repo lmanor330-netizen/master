@@ -73,3 +73,5 @@ export async function monthToDate() {
 }
 
 export const sectionTitle = (text, iconName) => `<h3 class="section-title">${iconName ? icon(iconName) : ''}${esc(text)}</h3>`;
+
+export const PAYMENT_METHODS = ['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'FUEL_CARD', 'CHEQUE', 'CREDIT', 'OTHER'];

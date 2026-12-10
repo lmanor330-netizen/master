@@ -44,6 +44,11 @@ public class DriverController {
         return service.options();
     }
 
+    @GetMapping("/{id}/assignments")
+    public java.util.List<com.fleetpro.fleet.vehicle.VehicleService.AssignmentView> assignments(@PathVariable long id) {
+        return service.assignments(id);
+    }
+
     @GetMapping("/{id}")
     public DriverResponse get(@PathVariable long id) {
         return service.get(id);

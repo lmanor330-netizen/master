@@ -49,6 +49,43 @@ public class Trip extends TenantEntity {
     private TripStatus status = TripStatus.PLANNED;
     private String notes;
 
+    @Column(name = "customer_name")
+    private String customerName;
+
+    @Column(name = "planned_distance_km")
+    private BigDecimal plannedDistanceKm;
+
+    @Column(name = "load_weight_tonnes")
+    private BigDecimal loadWeightTonnes;
+
+    @Column(name = "fuel_cost")
+    private BigDecimal fuelCost;
+
+    @Column(name = "toll_cost")
+    private BigDecimal tollCost;
+
+    @Column(name = "driver_allowance")
+    private BigDecimal driverAllowance;
+
+    @Column(name = "loading_cost")
+    private BigDecimal loadingCost;
+
+    @Column(name = "unloading_cost")
+    private BigDecimal unloadingCost;
+
+    @Column(name = "other_cost")
+    private BigDecimal otherCost;
+
+    @Column(name = "advance_paid")
+    private BigDecimal advancePaid;
+
+    @Column(name = "amount_received")
+    private BigDecimal amountReceived;
+
+@jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+    @Column(name = "distance_source", length = 20)
+    private DistanceSource distanceSource;
+
     public Vehicle getVehicle() { return vehicle; }
     public void setVehicle(Vehicle vehicle) { this.vehicle = vehicle; }
     public Driver getDriver() { return driver; }
@@ -77,4 +114,29 @@ public class Trip extends TenantEntity {
     public void setStatus(TripStatus status) { this.status = status; }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+
+    public String getCustomerName() { return customerName; }
+    public void setCustomerName(String customerName) { this.customerName = customerName; }
+    public BigDecimal getPlannedDistanceKm() { return plannedDistanceKm; }
+    public void setPlannedDistanceKm(BigDecimal plannedDistanceKm) { this.plannedDistanceKm = plannedDistanceKm; }
+    public BigDecimal getLoadWeightTonnes() { return loadWeightTonnes; }
+    public void setLoadWeightTonnes(BigDecimal loadWeightTonnes) { this.loadWeightTonnes = loadWeightTonnes; }
+    public BigDecimal getFuelCost() { return fuelCost; }
+    public void setFuelCost(BigDecimal fuelCost) { this.fuelCost = fuelCost; }
+    public BigDecimal getTollCost() { return tollCost; }
+    public void setTollCost(BigDecimal tollCost) { this.tollCost = tollCost; }
+    public BigDecimal getDriverAllowance() { return driverAllowance; }
+    public void setDriverAllowance(BigDecimal driverAllowance) { this.driverAllowance = driverAllowance; }
+    public BigDecimal getLoadingCost() { return loadingCost; }
+    public void setLoadingCost(BigDecimal loadingCost) { this.loadingCost = loadingCost; }
+    public BigDecimal getUnloadingCost() { return unloadingCost; }
+    public void setUnloadingCost(BigDecimal unloadingCost) { this.unloadingCost = unloadingCost; }
+    public BigDecimal getOtherCost() { return otherCost; }
+    public void setOtherCost(BigDecimal otherCost) { this.otherCost = otherCost; }
+    public BigDecimal getAdvancePaid() { return advancePaid; }
+    public void setAdvancePaid(BigDecimal advancePaid) { this.advancePaid = advancePaid; }
+    public BigDecimal getAmountReceived() { return amountReceived; }
+    public void setAmountReceived(BigDecimal amountReceived) { this.amountReceived = amountReceived; }
+    public DistanceSource getDistanceSource() { return distanceSource; }
+    public void setDistanceSource(DistanceSource distanceSource) { this.distanceSource = distanceSource; }
 }

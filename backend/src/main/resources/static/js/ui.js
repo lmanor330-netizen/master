@@ -383,7 +383,7 @@ export function dropdown(button, menu) {
 /**
  * Field spec: { name, label, type, required, options:[{value,label}], step, min, max, full, hint,
  *               placeholder, numeric (select value as number), onChange(value, form) }
- * Types: text, email, tel, number, date, datetime, select, textarea, checkbox, password, section.
+ * Types: text, email, tel, number, date, datetime, select, textarea, checkbox, password, file, section.
  */
 function fieldHtml(f, value) {
     if (f.type === 'section') return `<div class="form-section">${esc(f.label)}</div>`;
@@ -411,6 +411,9 @@ function fieldHtml(f, value) {
         case 'datetime':
             input = `<input type="datetime-local" ${attrs} value="${esc(toLocalInput(value))}">`;
             break;
+        case 'file':
+            input = `<input type="file" ${attrs}${f.accept ? ` accept="${esc(f.accept)}"` : ''}>`;
+            break;
         case 'number':
             input = `<input type="number" inputmode="decimal" ${attrs} value="${esc(value ?? '')}" step="${esc(f.step ?? 'any')}"${f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== undefined ? ` max="${f.max}"` : ''}>`;
             break;
@@ -428,6 +431,10 @@ function readForm(form, fields) {
         if (!el) continue;
         if (f.type === 'checkbox') {
             values[f.name] = el.checked;
+            continue;
+        }
+        if (f.type === 'file') {
+            values[f.name] = el.files?.[0] || null;
             continue;
         }
         const raw = el.value.trim();

@@ -16,11 +16,16 @@ import * as settings from './pages/settings.js';
 import * as gpsDevices from './pages/gps-devices.js';
 import * as gpsConnect from './pages/gps-connect.js';
 import * as gpsDevice from './pages/gps-device.js';
+import * as vehicle from './pages/vehicle.js';
+import * as driver from './pages/driver.js';
+import * as documents from './pages/documents.js';
+import * as profitability from './pages/profitability.js';
 
 /** Route name → page module (each exports render(container, ctx) returning an optional cleanup function). */
 const ROUTES = {
     dashboard, live, vehicles, drivers, trips, fuel, expenses, maintenance, reports, settings,
     'gps-devices': gpsDevices, 'gps-connect': gpsConnect, 'gps-device': gpsDevice,
+    vehicle, driver, documents, profitability,
 };
 
 let cleanup = null;

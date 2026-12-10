@@ -192,10 +192,7 @@ public class ReportService {
                 distance = distance.add(nz(t.getDistanceKm()));
                 revenue = revenue.add(nz(t.getRevenue()));
             }
-            list.add(new TripService.TripResponse(t.getId(), VehicleRef.of(t.getVehicle()),
-                    com.fleetpro.fleet.Refs.DriverRef.of(t.getDriver()), t.getSource(), t.getDestination(),
-                    t.getPlannedStart(), t.getActualStart(), t.getActualEnd(), t.getStartOdometerKm(),
-                    t.getEndOdometerKm(), t.getDistanceKm(), t.getCargo(), t.getRevenue(), t.getStatus(), t.getNotes()));
+            list.add(TripService.response(t));
         }
         return new TripReport(range, list, byStatus, distance, revenue);
     }

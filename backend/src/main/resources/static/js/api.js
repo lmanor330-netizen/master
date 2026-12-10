@@ -54,13 +54,16 @@ const FALLBACK_MESSAGES = {
  * Calls the API. Options: method, body (JSON), form (URL-encoded object), query (object).
  * Resolves with parsed JSON (or null for 204); rejects with ApiError carrying a user-facing message.
  */
-export async function api(path, { method = 'GET', body, form, query, retried = false } = {}) {
+export async function api(path, { method = 'GET', body, form, multipart, query, retried = false } = {}) {
     const headers = { Accept: 'application/json' };
     const init = { method, headers, credentials: 'same-origin' };
     if (method !== 'GET') {
         headers['X-XSRF-TOKEN'] = await csrfToken();
     }
-    if (form) {
+    if (multipart) {
+        // FormData with a file: the browser sets the multipart boundary itself.
+        init.body = multipart;
+    } else if (form) {
         headers['Content-Type'] = 'application/x-www-form-urlencoded';
         init.body = new URLSearchParams(form).toString();
     } else if (body !== undefined) {
@@ -78,7 +81,7 @@ export async function api(path, { method = 'GET', body, form, query, retried = f
     // A rotated or missing CSRF token: fetch a fresh one and retry once.
     if (response.status === 403 && method !== 'GET' && !retried) {
         await csrfToken(true);
-        return api(path, { method, body, form, query, retried: true });
+        return api(path, { method, body, form, multipart, query, retried: true });
     }
 
     let data = null;

@@ -1,4 +1,9 @@
 spring:
+  servlet:
+    multipart:
+      # Document uploads: files are checked again in DocumentService (type by content, size per file).
+      max-file-size: 6MB
+      max-request-size: 7MB
   application:
     name: fleetpro-backend
   main:
@@ -91,6 +96,9 @@ fleetpro:
     auto-sync: ${GPS_AUTO_SYNC:true}
     sync-interval: ${GPS_SYNC_INTERVAL:2m}
     stale-after: ${GPS_STALE_AFTER:30m}
+  documents:
+    # Largest accepted upload, per file. Files are stored in PostgreSQL (persistent), not on local disk.
+    max-file-bytes: ${FLEETPRO_DOCUMENT_MAX_BYTES:5242880}
   traccar:
     # TRACCAR_URL/EMAIL/PASSWORD apply to this organization only; other companies connect their own GPS server
     # in Settings. Prevents one company's GPS account from being shared with every other company.

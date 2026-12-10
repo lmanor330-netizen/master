@@ -59,13 +59,40 @@ public class MaintenanceService {
             @Size(max = 150) String vendor,
             LocalDate nextServiceDate,
             @DecimalMin("0") BigDecimal nextServiceOdometer,
-            @Size(max = 1000) String notes) {
+            @Size(max = 1000) String notes,
+            @jakarta.validation.Valid Workshop workshop) {
+
+        public MaintenanceRequest(Long vehicleId, ServiceType serviceType, String description, MaintenanceStatus status,
+                LocalDate scheduledDate, LocalDate completedDate, BigDecimal odometerKm, BigDecimal cost, String vendor,
+                LocalDate nextServiceDate, BigDecimal nextServiceOdometer, String notes) {
+            this(vehicleId, serviceType, description, status, scheduledDate, completedDate, odometerKm, cost, vendor,
+                    nextServiceDate, nextServiceOdometer, notes, null);
+        }
+    }
+
+    /**
+     * Workshop details and the service interval. With an interval, completing a service fills in the next due
+     * date and odometer if they were left empty. Omitted in a request = unchanged.
+     */
+    public record Workshop(
+            @Size(max = 2000) String parts,
+            @DecimalMin("0") BigDecimal partsCost,
+            @DecimalMin("0") BigDecimal labourCost,
+            @Size(max = 60) String invoiceNumber,
+            @DecimalMin("0") BigDecimal downtimeDays,
+            @DecimalMin("0") BigDecimal intervalKm,
+            @jakarta.validation.constraints.Min(0) Integer intervalDays) {
+
+        static Workshop of(MaintenanceRecord m) {
+            return new Workshop(m.getParts(), m.getPartsCost(), m.getLabourCost(), m.getInvoiceNumber(),
+                    m.getDowntimeDays(), m.getIntervalKm(), m.getIntervalDays());
+        }
     }
 
     public record MaintenanceResponse(long id, VehicleRef vehicle, ServiceType serviceType, String description,
             MaintenanceStatus status, LocalDate scheduledDate, LocalDate completedDate, BigDecimal odometerKm,
             BigDecimal cost, String vendor, LocalDate nextServiceDate, BigDecimal nextServiceOdometer, String notes,
-            boolean overdue) {
+            boolean overdue, Workshop workshop) {
     }
 
     /**
@@ -187,8 +214,31 @@ public class MaintenanceService {
         m.setNextServiceDate(r.nextServiceDate());
         m.setNextServiceOdometer(r.nextServiceOdometer());
         m.setNotes(Text.clean(r.notes()));
+        Workshop w = r.workshop();
+        if (w != null) {
+            m.setParts(Text.clean(w.parts()));
+            m.setPartsCost(w.partsCost());
+            m.setLabourCost(w.labourCost());
+            m.setInvoiceNumber(Text.clean(w.invoiceNumber()));
+            m.setDowntimeDays(w.downtimeDays());
+            m.setIntervalKm(w.intervalKm());
+            m.setIntervalDays(w.intervalDays());
+            if (r.cost() == null && (w.partsCost() != null || w.labourCost() != null)) {
+                m.setCost((w.partsCost() == null ? BigDecimal.ZERO : w.partsCost())
+                        .add(w.labourCost() == null ? BigDecimal.ZERO : w.labourCost()));
+            }
+        }
         if (status == MaintenanceStatus.COMPLETED) {
             vehicle.advanceOdometer(r.odometerKm());
+            // Next service from the interval, unless the user named it.
+            if (m.getNextServiceDate() == null && m.getIntervalDays() != null && m.getIntervalDays() > 0
+                    && m.getCompletedDate() != null) {
+                m.setNextServiceDate(m.getCompletedDate().plusDays(m.getIntervalDays()));
+            }
+            if (m.getNextServiceOdometer() == null && m.getIntervalKm() != null && m.getIntervalKm().signum() > 0
+                    && m.getOdometerKm() != null) {
+                m.setNextServiceOdometer(m.getOdometerKm().add(m.getIntervalKm()));
+            }
         }
     }
 
@@ -197,6 +247,6 @@ public class MaintenanceService {
                 && m.getScheduledDate().isBefore(LocalDate.now());
         return new MaintenanceResponse(m.getId(), VehicleRef.of(m.getVehicle()), m.getServiceType(), m.getDescription(),
                 m.getStatus(), m.getScheduledDate(), m.getCompletedDate(), m.getOdometerKm(), m.getCost(), m.getVendor(),
-                m.getNextServiceDate(), m.getNextServiceOdometer(), m.getNotes(), overdue);
+                m.getNextServiceDate(), m.getNextServiceOdometer(), m.getNotes(), overdue, Workshop.of(m));
     }
 }

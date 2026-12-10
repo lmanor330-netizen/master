@@ -45,6 +45,46 @@ public class Vehicle extends TenantEntity {
     private VehicleStatus status = VehicleStatus.ACTIVE;
     private String notes;
 
+@Enumerated(EnumType.STRING)
+    @Column(name = "ownership_type", length = 20)
+    private OwnershipType ownershipType;
+
+    @Column(name = "owner_name")
+    private String ownerName;
+
+    @Column(name = "chassis_number")
+    private String chassisNumber;
+
+    @Column(name = "engine_number")
+    private String engineNumber;
+
+    @Column(name = "registration_date")
+    private java.time.LocalDate registrationDate;
+
+    @Column(name = "registration_expiry")
+    private java.time.LocalDate registrationExpiry;
+
+    @Column(name = "insurance_provider")
+    private String insuranceProvider;
+
+    @Column(name = "insurance_policy_number")
+    private String insurancePolicyNumber;
+
+    @Column(name = "insurance_expiry")
+    private java.time.LocalDate insuranceExpiry;
+
+    @Column(name = "purchase_date")
+    private java.time.LocalDate purchaseDate;
+
+    @Column(name = "purchase_price")
+    private BigDecimal purchasePrice;
+
+    @Column(name = "archived", nullable = false)
+    private boolean archived;
+
+    @Column(name = "archived_at")
+    private java.time.OffsetDateTime archivedAt;
+
     /** Raises the odometer to {@code km} if that is higher than the current reading. */
     public void advanceOdometer(BigDecimal km) {
         if (km != null && (odometerKm == null || km.compareTo(odometerKm) > 0)) {
@@ -78,4 +118,31 @@ public class Vehicle extends TenantEntity {
     public void setStatus(VehicleStatus status) { this.status = status; }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+
+    public OwnershipType getOwnershipType() { return ownershipType; }
+    public void setOwnershipType(OwnershipType ownershipType) { this.ownershipType = ownershipType; }
+    public String getOwnerName() { return ownerName; }
+    public void setOwnerName(String ownerName) { this.ownerName = ownerName; }
+    public String getChassisNumber() { return chassisNumber; }
+    public void setChassisNumber(String chassisNumber) { this.chassisNumber = chassisNumber; }
+    public String getEngineNumber() { return engineNumber; }
+    public void setEngineNumber(String engineNumber) { this.engineNumber = engineNumber; }
+    public java.time.LocalDate getRegistrationDate() { return registrationDate; }
+    public void setRegistrationDate(java.time.LocalDate registrationDate) { this.registrationDate = registrationDate; }
+    public java.time.LocalDate getRegistrationExpiry() { return registrationExpiry; }
+    public void setRegistrationExpiry(java.time.LocalDate registrationExpiry) { this.registrationExpiry = registrationExpiry; }
+    public String getInsuranceProvider() { return insuranceProvider; }
+    public void setInsuranceProvider(String insuranceProvider) { this.insuranceProvider = insuranceProvider; }
+    public String getInsurancePolicyNumber() { return insurancePolicyNumber; }
+    public void setInsurancePolicyNumber(String insurancePolicyNumber) { this.insurancePolicyNumber = insurancePolicyNumber; }
+    public java.time.LocalDate getInsuranceExpiry() { return insuranceExpiry; }
+    public void setInsuranceExpiry(java.time.LocalDate insuranceExpiry) { this.insuranceExpiry = insuranceExpiry; }
+    public java.time.LocalDate getPurchaseDate() { return purchaseDate; }
+    public void setPurchaseDate(java.time.LocalDate purchaseDate) { this.purchaseDate = purchaseDate; }
+    public BigDecimal getPurchasePrice() { return purchasePrice; }
+    public void setPurchasePrice(BigDecimal purchasePrice) { this.purchasePrice = purchasePrice; }
+    public boolean isArchived() { return archived; }
+    public void setArchived(boolean archived) { this.archived = archived; }
+    public java.time.OffsetDateTime getArchivedAt() { return archivedAt; }
+    public void setArchivedAt(java.time.OffsetDateTime archivedAt) { this.archivedAt = archivedAt; }
 }

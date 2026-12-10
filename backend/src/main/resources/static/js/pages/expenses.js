@@ -1,12 +1,14 @@
 import { barChart, donutChart, legendHtml, monthLabel } from '../charts.js';
-import { crudPage, emptyRefs, lookups } from '../crud.js';
+import { can, crudPage, emptyRefs, lookups } from '../crud.js';
 import {
     $, cardHtml, change, deltaHtml, detailsDrawer, entityHtml, esc, fmtDate, fmtMoney, icon, kpiHtml, label, options, setKpi, todayIso, toast,
     vehicleLabel,
 } from '../ui.js';
-import { chartCard, chartSet, kpiRow, loadTrends, monthToDate, moneyCompact, pageHead } from './common.js';
+import { PAYMENT_METHODS, chartCard, chartSet, kpiRow, loadTrends, monthToDate, moneyCompact, pageHead } from './common.js';
 
-const CATEGORIES = ['TOLL', 'PARKING', 'REPAIR', 'TYRES', 'INSURANCE', 'TAX', 'PERMIT', 'FINE', 'SALARY', 'LOADING', 'OTHER'];
+// Fuel goes under Fuel and workshop bills under Maintenance, so no cost is counted twice.
+const CATEGORIES = ['TOLL', 'PARKING', 'REPAIR', 'TYRES', 'INSURANCE', 'TAX', 'PERMIT', 'FINE', 'SALARY', 'LOADING',
+    'DRIVER_ADVANCE', 'ALLOWANCE', 'FOOD', 'ACCOMMODATION', 'OTHER'];
 const CATEGORY_ICONS = { TOLL: 'milestone', PARKING: 'circle-stop', REPAIR: 'wrench', TYRES: 'circle-stop', INSURANCE: 'shield-check', TAX: 'file-text',
     PERMIT: 'clipboard-list', FINE: 'triangle-alert', SALARY: 'users', LOADING: 'package', OTHER: 'receipt' };
 
@@ -32,6 +34,7 @@ export async function render(container, { meta }) {
       </div>`;
 
     const page = crudPage(container, {
+        canEdit: can('FINANCE_EDIT'),
         before,
         endpoint: '/api/expenses',
         singular: 'expense',
@@ -57,10 +60,13 @@ export async function render(container, { meta }) {
             { name: 'category', label: 'Category', type: 'select', required: true, options: options(CATEGORIES) },
             { name: 'expenseDate', label: 'Date', type: 'date', required: true },
             { name: 'amount', label: 'Amount', type: 'number', required: true, min: 0.01, step: '0.01' },
+            { name: 'paymentMethod', label: 'Paid by', type: 'select', options: options(PAYMENT_METHODS) },
             { name: 'reference', label: 'Reference / receipt no.', maxlength: 100 },
+            { name: 'driverId', label: 'Driver', type: 'select', numeric: true, options: refs.driverOptions, blankLabel: '— No driver —', hint: 'For advances and allowances paid to a driver.' },
+            { name: 'tripId', label: 'Trip', type: 'number', min: 1, step: 1, hint: 'Optional trip number (#) this cost belongs to.' },
             { name: 'description', label: 'Description', full: true, maxlength: 300 },
         ],
-        toForm: (e) => ({ ...e, vehicleId: e.vehicle.id }),
+        toForm: (e) => ({ ...e, vehicleId: e.vehicle.id, driverId: e.driver?.id ?? null }),
         defaults: () => ({ expenseDate: todayIso() }),
         onChange: () => loadAnalytics(),
         view: (e, { edit, remove, canEdit }) => detailsDrawer({

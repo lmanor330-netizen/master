@@ -23,7 +23,8 @@ import {
  * Returns { reload, destroy, setFilter(name, value) }.
  */
 export function crudPage(container, config) {
-    const canEdit = state.user.canEdit;
+    // Pages decide who may change their records (e.g. Fuel and Expenses: finance permission).
+    const canEdit = config.canEdit ?? state.user.canEdit;
     const query = { q: '', page: 0, size: APP.defaultPageSize, sort: config.defaultSort || '' };
     for (const f of config.filters || []) query[f.name] = f.initial ?? '';
     const cols = config.columns.length + 1;
@@ -146,10 +147,10 @@ export function crudPage(container, config) {
         formDialog({
             title: item ? `Edit ${config.singular}` : `Add ${config.singular}`,
             fields,
-            values: item ? config.toForm(item) : (config.defaults ? config.defaults() : {}),
+            values: flatten(item ? config.toForm(item) : (config.defaults ? config.defaults() : {})),
             submitLabel: item ? 'Save changes' : `Add ${config.singular}`,
             onSubmit: async (values) => {
-                const body = config.toRequest ? config.toRequest(values, item) : values;
+                const body = nest(config.toRequest ? config.toRequest(values, item) : values);
                 if (item) {
                     await api(`${config.endpoint}/${item.id}`, { method: 'PUT', body });
                     toast(`${capitalize(config.singular)} updated`, 'success');
@@ -276,6 +277,35 @@ function capitalize(s) {
 }
 
 /** Option lists for selects (vehicles, drivers), refreshed per page visit. */
+/**
+ * Form fields named "group.field" edit nested request objects (e.g. vehicle "details.insuranceExpiry"):
+ * flatten() turns a record into form values, nest() turns form values back into the request body.
+ */
+export function flatten(obj, prefix = '', out = {}) {
+    for (const [k, v] of Object.entries(obj || {})) {
+        out[prefix + k] = v;
+        if (v && typeof v === 'object' && !Array.isArray(v)) flatten(v, `${prefix}${k}.`, out);
+    }
+    return out;
+}
+
+export function nest(values) {
+    const out = {};
+    for (const [k, v] of Object.entries(values || {})) {
+        if (!k.includes('.')) {
+            if (!(k in out)) out[k] = v;
+            continue;
+        }
+        const [group, field] = k.split('.', 2);
+        if (!out[group] || typeof out[group] !== 'object') out[group] = {};
+        out[group][field] = v;
+    }
+    return out;
+}
+
+/** Signed-in user may do this (permission names from the server, e.g. 'FINANCE_EDIT'). */
+export const can = (permission) => (state.user?.permissions || []).includes(permission);
+
 export async function lookups() {
     const [vehicles, drivers] = await Promise.all([api('/api/vehicles/options'), api('/api/drivers/options')]);
     return {
