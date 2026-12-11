@@ -123,6 +123,19 @@ public class TraccarClient {
     }
 
     /**
+     * {@code GET /api/positions?deviceId=&from=&to=}: the positions one device reported in a time range, as stored
+     * by the GPS server. Callers must bound the range; the server returns every stored point in it.
+     */
+    public List<TraccarPosition> getRoute(long deviceId, java.time.Instant from, java.time.Instant to) {
+        return execute("GET /api/positions?from&to", rest ->
+                rest.get()
+                        .uri(uri -> uri.path("/api/positions").queryParam("deviceId", deviceId)
+                                .queryParam("from", from.toString()).queryParam("to", to.toString()).build())
+                        .retrieve()
+                        .body(POSITION_LIST));
+    }
+
+    /**
      * {@code POST /api/devices}. Traccar links the new device to the user that created it. The caller should
      * first check {@link #findByUniqueId(String)} so a retried registration adopts the existing device.
      */

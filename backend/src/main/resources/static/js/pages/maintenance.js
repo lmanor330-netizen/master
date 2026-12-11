@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { crudPage, emptyRefs, lookups } from '../crud.js';
+import { crudPage, flatten, nest, emptyRefs, lookups } from '../crud.js';
 import { refreshAlerts } from '../shell.js';
 import {
     $, alertHtml, badge, cardHtml, change, deltaHtml, detailsDrawer, emptyHtml, entityHtml, errorHtml, esc, fmtDate, fmtKm, fmtMoney, fmtNumber,
@@ -54,7 +54,14 @@ export async function render(container, { meta }) {
         { name: 'odometerKm', label: 'Odometer at service (km)', type: 'number', min: 0, step: '0.1' },
         { name: 'cost', label: 'Cost', type: 'number', min: 0, step: '0.01' },
         { name: 'vendor', label: 'Workshop / vendor', maxlength: 150 },
+        { name: 'workshop.invoiceNumber', label: 'Invoice number', maxlength: 60 },
+        { name: 'workshop.partsCost', label: 'Parts cost (₹)', type: 'number', min: 0, step: '0.01' },
+        { name: 'workshop.labourCost', label: 'Labour cost (₹)', type: 'number', min: 0, step: '0.01', hint: 'Cost is the sum of parts and labour if left empty.' },
+        { name: 'workshop.downtimeDays', label: 'Downtime (days)', type: 'number', min: 0, step: '0.5' },
+        { name: 'workshop.parts', label: 'Parts replaced', type: 'textarea', maxlength: 2000 },
         { type: 'section', label: 'Next service' },
+        { name: 'workshop.intervalDays', label: 'Service every (days)', type: 'number', min: 0, step: 1, hint: 'Fills in the next service date when completed.' },
+        { name: 'workshop.intervalKm', label: 'Service every (km)', type: 'number', min: 0, step: 1 },
         { name: 'nextServiceDate', label: 'Next service date', type: 'date' },
         { name: 'nextServiceOdometer', label: 'Next service at (km)', type: 'number', min: 0, step: '0.1' },
         { name: 'notes', label: 'Notes', type: 'textarea', maxlength: 1000 },
@@ -134,12 +141,13 @@ export async function render(container, { meta }) {
         formDialog({
             title: `Complete ${label(m.serviceType).toLowerCase()} · ${m.vehicle.registrationNumber}`,
             submitLabel: 'Mark completed',
-            fields: fields().filter((f) => ['completedDate', 'odometerKm', 'cost', 'vendor', 'nextServiceDate', 'nextServiceOdometer', 'notes'].includes(f.name)),
-            values: { ...m, completedDate: todayIso() },
-            onSubmit: async (v) => {
+            fields: fields().filter((f) => ['completedDate', 'odometerKm', 'cost', 'vendor', 'workshop.invoiceNumber', 'workshop.partsCost', 'workshop.labourCost', 'workshop.downtimeDays', 'nextServiceDate', 'nextServiceOdometer', 'notes'].includes(f.name)),
+            values: flatten({ ...m, completedDate: todayIso() }),
+            onSubmit: async (values) => {
+                const v = nest(values);
                 await api(`/api/maintenance/${m.id}`, { method: 'PUT', body: {
                     vehicleId: m.vehicle.id, serviceType: m.serviceType, description: m.description, scheduledDate: m.scheduledDate,
-                    ...v, status: 'COMPLETED' } });
+                    ...v, workshop: { ...m.workshop, ...v.workshop }, status: 'COMPLETED' } });
                 toast('Service marked completed', 'success');
                 reload();
                 loadUpcoming();

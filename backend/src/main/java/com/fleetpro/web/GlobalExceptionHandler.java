@@ -85,6 +85,16 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "Invalid request parameter", request);
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    ResponseEntity<ApiError> tooLarge(Exception e, HttpServletRequest request) {
+        return build(HttpStatus.CONTENT_TOO_LARGE, "The file is too large. The limit is 5 MB.", request);
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.support.MissingServletRequestPartException.class)
+    ResponseEntity<ApiError> missingPart(Exception e, HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, "Choose a file to upload", request);
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<ApiError> forbidden(AccessDeniedException e, HttpServletRequest request) {
         return build(HttpStatus.FORBIDDEN, e.getMessage(), request);

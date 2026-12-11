@@ -110,7 +110,7 @@ class GpsDeviceIntegrationTest {
         jdbc.update("delete from gps_device_assignment");
         jdbc.update("delete from gps_device");
         jdbc.update("delete from vehicle");
-        jdbc.update("delete from app_setting where setting_key like 'gps.%'");
+        jdbc.update("delete from org_setting where setting_key like 'gps.%'");
         SIM.devices.clear();
         SIM.positions.clear();
         SIM.permissionGrants.clear();
@@ -193,6 +193,11 @@ class GpsDeviceIntegrationTest {
 
     private JsonNode check(long id) throws Exception {
         cache.invalidate();
+        return read(send(admin, "GET", "/api/gps-devices/" + id + "/connection", null).andExpect(status().isOk()));
+    }
+
+    /** Like {@link #check}, but keeps the cached GPS server snapshot, as a browser session would. */
+    private JsonNode checkKeepingCache(long id) throws Exception {
         return read(send(admin, "GET", "/api/gps-devices/" + id + "/connection", null).andExpect(status().isOk()));
     }
 
@@ -474,8 +479,11 @@ class GpsDeviceIntegrationTest {
     void verificationNeedsRealValidGpsBeforeReportingConnected() throws Exception {
         long id = register(phone("v", "ANDROID", "Phone", "55501234"));
         long serverId = SIM.idOf("55501234");
+        // Viewing the device first caches the GPS server's state ("awaiting data"); the details shown after a
+        // successful check below must not come from that older cached state.
+        send(admin, "GET", "/api/gps-devices/" + id, null).andExpect(jsonPath("$.device.state").value("AWAITING_DATA"));
 
-        JsonNode c = check(id);
+        JsonNode c = checkKeepingCache(id);
         assertThat(c.get("connected").asBoolean()).isFalse();
         assertThat(c.get("stages").get(0).get("state").asString()).isEqualTo("DONE");
         assertThat(c.get("stages").get(2).get("state").asString()).isEqualTo("ACTIVE");
@@ -483,17 +491,17 @@ class GpsDeviceIntegrationTest {
 
         // Communicating, but the position is flagged invalid: not connected, "no GPS fix" advice.
         SIM.report(serverId, 13.08, 80.27, false, now(), 0.0, null, Map.of());
-        c = check(id);
+        c = checkKeepingCache(id);
         assertThat(c.get("connected").asBoolean()).isFalse();
         assertThat(c.get("latestPosition").isNull()).isTrue();
         assertThat(c.get("issues").get(0).get("code").asString()).isEqualTo("NO_GPS_FIX");
 
         // "Valid" but 0,0 is not a real fix either.
         SIM.report(serverId, 0.0, 0.0, true, now(), 0.0, null, Map.of());
-        assertThat(check(id).get("connected").asBoolean()).isFalse();
+        assertThat(checkKeepingCache(id).get("connected").asBoolean()).isFalse();
 
         SIM.report(serverId, 13.0827, 80.2707, true, now(), 10.0, 8.0, Map.of());
-        c = check(id);
+        c = checkKeepingCache(id);
         assertThat(c.get("connected").asBoolean()).isTrue();
         assertThat(c.get("latestPosition").get("accuracy").asDouble()).isEqualTo(8.0);
         assertThat(c.get("firstPosition").get("latitude").asDouble()).isEqualTo(13.0827);

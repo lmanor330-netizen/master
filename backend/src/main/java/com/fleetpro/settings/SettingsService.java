@@ -23,9 +23,11 @@ public class SettingsService {
     private static final Pattern CURRENCY_CODE = Pattern.compile("[A-Z]{3}");
 
     private final AppSettingRepository repository;
+    private final com.fleetpro.audit.AuditService audit;
 
-    public SettingsService(AppSettingRepository repository) {
+    public SettingsService(AppSettingRepository repository, com.fleetpro.audit.AuditService audit) {
         this.repository = repository;
+        this.audit = audit;
     }
 
     /** {@code companyName} may be null (only "FleetPro" is shown); {@code accentColor} is {@code #RRGGBB}. */
@@ -75,16 +77,27 @@ public class SettingsService {
 
     @Transactional(readOnly = true)
     public Optional<String> get(String key) {
-        return repository.findById(key).map(AppSetting::getValue).filter(v -> !v.isEmpty());
+        return repository.findByKey(key).map(AppSetting::getValue).filter(v -> !v.isEmpty());
     }
 
     public void put(String key, String value, String user) {
-        AppSetting setting = repository.findById(key).orElseGet(() -> new AppSetting(key));
+        AppSetting setting = repository.findByKey(key).orElseGet(() -> new AppSetting(key));
+        String before = setting.getValue();
+        if (value != null && value.equals(before)) {
+            return;
+        }
         setting.update(value, user);
         repository.save(setting);
+        // Secrets (stored encrypted) are recorded only as changed.
+        audit.record("SETTING_UPDATE", "Setting", key, "Setting " + key + " updated",
+                com.fleetpro.audit.AuditService.sensitive(key) ? "value changed"
+                        : (before == null || before.isEmpty() ? "—" : before) + " → " + value);
     }
 
     public void delete(String key) {
-        repository.deleteById(key);
+        if (repository.findByKey(key).isPresent()) {
+            repository.deleteByKey(key);
+            audit.record("SETTING_DELETE", "Setting", key, "Setting " + key + " cleared", null);
+        }
     }
 }

@@ -1,25 +1,26 @@
 # FleetPro
 
-FleetPro is a fleet management application for a fleet of about **80 trucks**, designed to grow.
-It is one Spring Boot service (Java 21, PostgreSQL) that serves both the REST API and the web app:
+**Track. Manage. Optimize.** FleetPro is a multi-company fleet management platform: GPS tracking (through a
+Traccar server), vehicles, drivers, trips, fuel, expenses, maintenance, documents, profitability, alerts and
+reports, with six roles, subscription plans and an audit log. One Spring Boot service (Java 21, PostgreSQL)
+serves both the REST API and the web app (plain HTML, CSS and JavaScript; Leaflet with OpenStreetMap).
 
-| Feature | Where |
-|---------|-------|
-| Dashboard: total / moving / parked / offline counts, drivers, trips, services due, monthly costs, live mini-map (auto-refresh 15 s) | `#/dashboard` |
-| Live tracking: Leaflet map with marker clustering + list with name, driver, GPS device, speed, status (moving / idling / parked / offline), last GPS fix and connection shown separately (refresh 15 s) | `#/live` |
-| **GPS devices**: summary cards, searchable/sortable list, connect wizard with automatic Traccar registration and live verification, device details, troubleshooting, vehicle linking, sync with Traccar, bulk CSV import | `#/gps-devices`, `#/gps-connect`, `#/gps-device/{id}` |
-| Vehicles: add / edit / view / delete, connect / select / replace / unlink a GPS device, assign a driver, search and filters | `#/vehicles` |
-| Drivers: licence (number, class, expiry with expired / expiring-soon warnings), phone, email, address, status, vehicle assignment | `#/drivers` |
-| Trips: source, destination, times, odometer, distance (calculated), cargo, revenue, status workflow | `#/trips` |
-| Fuel: litres, cost, price/L, odometer, **mileage (km/L) calculated from the previous full fill-up** | `#/fuel` |
-| Expenses by category (toll, repair, insurance, permit, …) | `#/expenses` |
-| Maintenance: service history, scheduled services, **upcoming / overdue by date or km**, costs | `#/maintenance` |
-| Reports: utilization, trips, fuel & expenses per vehicle, any date range, **CSV export** | `#/reports` |
-| Settings: Traccar connection (encrypted, with connection test), device connection (host, ports, phone-app URL, permission check), currency, demo mode, users, own password | `#/settings` |
+## Documentation
 
-The original visual design (`index.html` dashboard look: dark sidebar, white cards, status colours) is
-kept; the app is now served by the backend from `backend/src/main/resources/static/`. The root
-`index.html` is only a pointer page.
+| Document | For |
+|----------|-----|
+| [User and administrator guide](docs/user-guide.md) | Everyone using FleetPro |
+| [GPS guide](docs/gps-guide.md) | Connecting the GPS server and devices, live tracking, history, geofences, alerts |
+| [Deployment](docs/deployment.md) | Render setup, environment variables, **steps only the owner can do**, rollback |
+| [Backup, recovery and retention](docs/backup-and-recovery.md) | Backups, restore, data export, retention |
+| [Security](docs/security.md) | Security controls and the release security review |
+| [API](docs/api.md) | REST endpoints and permissions |
+| [Performance report](docs/performance.md) | Measured resource use from 10 to 1,000 vehicles |
+| [Release notes](docs/release-notes.md), [release checklist](docs/release-checklist.md), [acceptance checklist](docs/acceptance-checklist.md) | Releasing |
+| [Real-device checklist](docs/real-device-checklist.md) | Testing with real trackers and phones |
+
+The sections below are the developer reference. Where they differ from the documents above, the documents
+are current.
 
 ---
 
@@ -54,11 +55,9 @@ kept; the app is now served by the backend from `backend/src/main/resources/stat
 
 ### Roles
 
-| Role | Can |
-|------|-----|
-| `VIEWER` | See all fleet data, live tracking and reports; change own password |
-| `MANAGER` | Viewer + create, edit and delete fleet records |
-| `ADMIN` | Manager + Traccar settings, general settings and user administration |
+Six roles (Platform Super Admin, Organization Admin, Fleet Manager, Accountant, GPS Operator, Viewer) map to
+permissions; see the [user guide](docs/user-guide.md#2-roles). Every company's data is isolated by
+`organization_id`, which always comes from the signed-in account.
 
 ---
 
@@ -75,7 +74,8 @@ kept; the app is now served by the backend from `backend/src/main/resources/stat
   `FLEETPRO_ENCRYPTION_KEY`, never returned by the API (only `passwordSet: true`). Changing the
   Traccar URL requires re-entering the password, so a saved password can never be sent to another server.
 - **Headers**: strict Content-Security-Policy (`script-src 'self'`, no inline scripts or styles,
-  map tiles only from `tile.openstreetmap.org`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, HSTS on HTTPS.
+  map tiles only from `tile.openstreetmap.org`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`,
+  `Permissions-Policy`, `Cross-Origin-Opener-Policy`, HSTS on HTTPS. Full details: [docs/security.md](docs/security.md).
 - **Errors** never include stack traces, SQL, credentials or upstream response bodies.
 - **CSV exports** neutralise spreadsheet formulas (`=`, `+`, `-`, `@` prefixes).
 - No credentials are in the repository; `.env` files are git- and docker-ignored.
@@ -84,163 +84,26 @@ kept; the app is now served by the backend from `backend/src/main/resources/stat
 
 ## API
 
-All endpoints except `/api/health` and `/api/auth/csrf` require a signed-in session. List endpoints
-take `q`, filters, `page`, `size` (≤ 200) and an optional `sort=field,asc|desc` (whitelisted per list; an
-unknown field returns 400), and return `{items, page, size, total}`.
-
-| Path | Methods | Notes |
-|------|---------|-------|
-| `/api/auth/login` | POST (form) | `username`, `password`; returns the current user |
-| `/api/auth/logout` | POST | 204 |
-| `/api/auth/me`, `/api/auth/csrf` | GET | Current user / CSRF cookie |
-| `/api/account/password` | POST | Change own password (needs the current one) |
-| `/api/dashboard/summary`, `/api/config` | GET | Dashboard figures; currency, demo mode, company name, accent colour |
-| `/api/analytics/trends?months=6` | GET | Monthly trips, distance, utilization, fuel, mileage and costs (1–12 months; the current month is `partial`) |
-| `/api/analytics/summary` | GET | Counts for the Vehicles, Drivers, Trips and Maintenance pages |
-| `/api/analytics/alerts` | GET | Header notifications: overdue / due services, expired / expiring licences |
-| `/api/analytics/activity?limit=10` | GET | Latest trips, fuel, expenses and services |
-| `/api/live` | GET | Live snapshot: `source`, `counts`, `vehicles[]` |
-| `/api/vehicles`, `/api/drivers`, `/api/trips`, `/api/fuel`, `/api/expenses`, `/api/maintenance` | GET, POST; `/{id}` GET, PUT, DELETE | CRUD |
-| `/api/vehicles/options`, `/api/drivers/options` | GET | Lightweight lists for dropdowns |
-| `/api/maintenance/upcoming?days=30` | GET | Due and overdue services |
-| `/api/reports/{utilization,trips,fuel-expenses}[.csv]?from=&to=` | GET | JSON or CSV (max 366 days) |
-| `/api/gps/devices`, `/api/gps/devices/{id}`, `/api/gps/devices/{id}/position`, `/api/gps/positions` | GET | Raw Traccar data (moved from `/api/vehicles`) |
-| `/api/gps-devices` | GET; POST (manager) | List (`q`, `status`, `type`, `sort`, `page`, `size`) with `summary` counts; register a device (idempotent per `requestKey`) |
-| `/api/gps-devices/{id}` | GET; PUT, DELETE (manager) | Details with setup guide, link history and events; edit; delete (409 while linked; `removeFromServer=true` is admin-only) |
-| `/api/gps-devices/{id}/connection` | GET | Live verification: registration, connection, latest fix, validity, staleness, troubleshooting hints |
-| `/api/gps-devices/{id}/register`, `/{id}/import`, `/import-discovered` | POST (manager) | Retry registration in Traccar; import devices found in Traccar |
-| `/api/gps-devices/{id}/vehicle` | POST, DELETE (manager) | Link (`vehicleId`, `replaceExisting`) / unlink |
-| `/api/gps-devices/sync`, `/sync-history` | POST (manager), GET | Synchronise with Traccar now; last sync results |
-| `/api/gps-devices/bulk`, `/bulk/template` | POST (manager), GET | CSV import (`validateOnly` for a dry run); CSV template |
-| `/api/gps-devices/options`, `/catalog` | GET | Devices for dropdowns; device types, manufacturers, protocols and ports |
-| `/api/settings/gps` | GET, PUT (admin) | Device host, phone-app server URL, port overrides |
-| `/api/settings/gps/permissions` | POST (admin) | Checks what the Traccar integration account is allowed to do |
-| `/api/settings/traccar` | GET, PUT, DELETE (admin) | Never returns the password |
-| `/api/settings/traccar/test` | POST (admin) | Tests the given or saved settings |
-| `/api/settings/general` | GET, PUT (admin) | Currency, demo mode, `companyName` (≤ 60), `accentColor` (`#RRGGBB`) |
-| `/api/users`, `/api/users/{id}` | GET, POST, PUT, DELETE (admin) | Cannot delete/disable yourself or the last admin |
-| `/api/health` | GET (public) | Liveness for Render |
-
-Errors share one JSON shape: `{timestamp, status, error, message, path}` (plus `fields` for validation
-errors). Deleting a vehicle or driver that has history returns 409; mark it inactive instead.
+See [docs/api.md](docs/api.md) for every endpoint and the permission it needs.
 
 ---
 
 ## Configuration
 
-| Variable | Required | Default | Purpose |
-|----------|----------|---------|---------|
-| `DATABASE_URL` | **yes** | — | `postgresql://user:pass@host:5432/db` (Render's Internal Database URL). `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` also work |
-| `FLEETPRO_API_USERNAME` | **yes (first start)** | — | Username of the first administrator, created only when there are no users |
-| `FLEETPRO_API_PASSWORD` | **yes (first start)** | — | That administrator's initial password (≥ 10 characters) |
-| `FLEETPRO_ENCRYPTION_KEY` | **yes** to save Traccar settings in the UI | — | ≥ 32 random characters; keep it stable |
-| `FLEETPRO_RESET_ADMIN_PASSWORD` | no | — | Recovery: resets (and re-enables) the `FLEETPRO_API_USERNAME` admin at startup. Remove after use |
-| `FLEETPRO_TIME_ZONE` | no | `Asia/Kolkata` | Business time zone for "today", "this month" and reports |
-| `FLEETPRO_SESSION_TIMEOUT` | no | `8h` | Idle session timeout |
-| `DB_POOL_SIZE` | no | `5` | Database connections |
-| `TRACCAR_URL`, `TRACCAR_EMAIL`, `TRACCAR_PASSWORD` | no | — | Fallback Traccar connection, used only when none is saved in Settings |
-| `TRACCAR_CONNECT_TIMEOUT` / `TRACCAR_READ_TIMEOUT` | no | `5s` / `10s` | Traccar timeouts |
-| `GPS_DEVICE_HOST` | no | host of the Traccar URL | Hostname or IP address **trackers** send data to (can differ from the API URL, e.g. behind a proxy) |
-| `GPS_CLIENT_URL` | no | `http://<device host>:5055` | Server URL shown for the Traccar Client phone app |
-| `GPS_PROTOCOL_PORTS` | no | Traccar defaults | Overrides as `protocol=port,...` if your Traccar server changed its ports, e.g. `gt06=5023,teltonika=5027` |
-| `GPS_SHARE_USER_IDS` | no | — | Comma-separated Traccar user ids that also get access to every registered device |
-| `GPS_AUTO_SYNC` / `GPS_SYNC_INTERVAL` | no | `true` / `2m` | Background synchronisation with Traccar |
-| `GPS_STALE_AFTER` | no | `30m` | A GPS fix older than this is shown as stale |
-| `PORT` | no | `8080` | Set by Render automatically; do not set it yourself |
-| `SERVER_TOMCAT_THREADS_MAX`, `JAVA_OPTS` | no | `20`, see Dockerfile | Tuning for 512 MB instances |
-
-`backend/.env.example` lists them with placeholder values.
+See [docs/deployment.md](docs/deployment.md#3-environment-variables) for all environment variables; `backend/.env.example` lists them with placeholders.
 
 ---
 
 ## GPS devices and Traccar
 
-FleetPro manages GPS devices itself and registers them in your Traccar server through Traccar's REST
-API. The Traccar password stays on the server; the browser only talks to FleetPro.
-
-### How a device is connected (Settings once, then the wizard per device)
-
-1. **Settings → Traccar GPS** (admin): Traccar URL, account email and password → **Test connection** → Save.
-2. **Settings → Device connection** (admin): the **device host** trackers send data to (defaults to the
-   Traccar URL's host), the **phone-app server URL** (defaults to `http://<device host>:5055`) and port
-   overrides if your Traccar server does not use its default ports. Then **Check device permissions**.
-3. **GPS & Telematics → GPS Devices → Connect device** opens the five-step wizard:
-   1. **Type**: hardware GPS tracker, Android phone or iPhone (both with the free Traccar Client app).
-   2. **Details**: name, identifier (IMEI for hardware trackers; checked for 15 digits and the IMEI
-      check digit), manufacturer / model (selects the protocol), SIM number, and a vehicle (existing,
-      new, or none).
-   3. **Register**: FleetPro creates the device in Traccar. This is idempotent: a retried or repeated
-      request (same request key) never creates a second device, and a device Traccar already has with
-      the same identifier is adopted (when it is not linked to another vehicle). If Traccar refuses
-      (read-only account, device limit, server down), the device is saved as *pending* with the reason
-      and can be registered later with **Retry**.
-   4. **Configure**: exact values to enter: server host, port, protocol, identifier and, for phones, the
-      app store links and the server URL with copy buttons. Ports come from Traccar's default port list
-      (`resources/gps/traccar-protocol-ports.properties`) or your overrides; FleetPro does not invent SMS
-      commands. Use the tracker manufacturer's manual for the SMS or configuration-tool syntax.
-   5. **Verify**: FleetPro polls Traccar until the device is online **and** has sent a valid, recent
-      position (not 0,0, not invalid, not older than `GPS_STALE_AFTER`). Only then is success shown. The
-      wizard can be closed and the device checked later on its details page.
-
-Devices can also be added with **Bulk import** (CSV with a header row; required columns `name`,
-`identifier`, `type` (`tracker`, `android`, `iphone`); optional `manufacturer`, `model`, `protocol`,
-`sim_number`, `vehicle_registration`, `installation_date`, `description`; a template can be downloaded.
-"Check file" validates without saving; re-uploading the same file reports rows as unchanged), or **imported** when they already exist in Traccar (sync shows them as *discovered*).
-
-### Synchronisation
-
-Every `GPS_SYNC_INTERVAL` (and with **Sync now**) FleetPro reads Traccar's device list, updates status
-and last-update times, lists devices that exist only in Traccar as *discovered*, marks devices deleted
-in Traccar as *missing*, and finishes registrations that Traccar saved but FleetPro did not hear back
-about (for example after a timeout).
-
-### Statuses
-
-| Device status | Meaning |
-|---------------|---------|
-| Connected | Registered and Traccar reports the device online |
-| Offline | Registered, has reported before, Traccar reports it offline |
-| Awaiting data | Registered but no data received yet |
-| Not registered | Saved in FleetPro but not yet registered in Traccar (reason shown; **Retry**) |
-| Found on server | In Traccar but not yet in FleetPro (**Import**) |
-| Missing on server | Registered earlier but no longer in Traccar |
-
-Removing a device that has history archives it (its link history is kept); adding the same
-identifier again restores it.
-
-On the live map the **connection** (online/offline) is shown separately from the **age of the last GPS
-fix**; a stale fix is labelled as such. `IDLING` means the engine is on (ignition reported) with no
-movement. Ignition, battery and other sensor values are shown only when the device actually reports them.
-
-### Required Traccar permissions
-
-The Traccar account FleetPro uses must be able to create and edit devices:
-
-- **Readonly** cleared and **Device Readonly** cleared on the user, and the server not in read-only mode.
-- **Device Limit** `-1` (unlimited) or high enough for the fleet (Traccar's `0` means no devices).
-- An **administrator** account also works; for production a dedicated non-administrator account with
-  the rights above is recommended.
-- Deleting a device from Traccar (optional, admin only in FleetPro, confirmed by typing `DELETE`) also needs
-  the right to delete devices.
-
-**Settings → Device connection → Check device permissions** reports which of these is missing.
-Traccar's public demo server is fine for trying things out but is not meant for production fleets.
-
-### Troubleshooting
-
-The device details page re-checks the connection every 30 s and lists the most likely cause:
-not registered, never connected (wrong host/port/protocol, no mobile data, wrong identifier),
-offline, no valid fix (antenna/sky view), stale position, or a GPS server problem (unreachable,
-credentials, permissions). Check, in this order: identifier exactly as on the label / app, server host
-and port from step 4, SIM data plan and APN, then the device's own status LEDs or app log.
+See the [GPS guide](docs/gps-guide.md): connecting the GPS server, the 3-step device wizard, statuses, synchronisation, live tracking, route history, geofences, alerts and troubleshooting.
 
 ### Limitations
 
-- One organization; the data model has an organization table so multi-tenancy can be added later.
 - Tests use a **simulated Traccar server**, not a real Traccar instance or real trackers. Real devices
   and a real Traccar server still need to be checked after deployment.
-- Performance was measured with **85 simulated devices** (80 for the fleet plus test devices); larger
-  fleets are not load-tested.
+- Performance was measured with up to **1,000 simulated vehicles** on one CPU core; see
+  [docs/performance.md](docs/performance.md).
 - No SMS or device-command sending; protocol, port and setup values come from Traccar's documented defaults
   or your overrides.
 - Positions are polled every 15 s (no WebSocket push).
@@ -367,7 +230,7 @@ The image build skips tests to keep Render builds short; run `mvn clean verify` 
 
 ## Tests
 
-`mvn clean verify` runs 123 tests. None of them contact a real Traccar server or database.
+`mvn clean verify` runs the full test suite (169 tests at this release). None of them contact a real Traccar server or database.
 
 | Test | Covers |
 |------|--------|
@@ -424,8 +287,7 @@ SVG drawn by `js/charts.js` and all assets (Inter, icons, Leaflet) are served fr
 
 ## Roadmap
 
-- Traccar WebSocket push instead of 15-second polling as the fleet grows.
-- Geofences and alerts (overspeed, idle time) from Traccar events.
-- Testing with a real Traccar server and real trackers; load testing beyond 85 devices.
-- Sending device commands (only where Traccar documents them for the protocol).
-- Document uploads (insurance, permits) and reminders by email.
+- Traccar WebSocket push instead of 15-second polling as fleets grow.
+- Testing with real trackers and a real Traccar server (see the real-device checklist).
+- Online payments for subscriptions (only with the owner's approval of a provider).
+- Sending device commands where Traccar documents them for the protocol.

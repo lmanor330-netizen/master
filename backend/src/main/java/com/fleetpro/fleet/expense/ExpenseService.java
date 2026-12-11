@@ -31,7 +31,13 @@ public class ExpenseService {
     private final ExpenseRepository expenses;
     private final VehicleService vehicles;
 
-    public ExpenseService(ExpenseRepository expenses, VehicleService vehicles) {
+    private final com.fleetpro.fleet.trip.TripLinks trips;
+    private final com.fleetpro.fleet.driver.DriverRepository drivers;
+
+    public ExpenseService(ExpenseRepository expenses, VehicleService vehicles, com.fleetpro.fleet.trip.TripLinks trips,
+            com.fleetpro.fleet.driver.DriverRepository drivers) {
+        this.trips = trips;
+        this.drivers = drivers;
         this.expenses = expenses;
         this.vehicles = vehicles;
     }
@@ -42,18 +48,34 @@ public class ExpenseService {
             @NotNull ExpenseCategory category,
             @NotNull @DecimalMin(value = "0", inclusive = false) BigDecimal amount,
             @Size(max = 300) String description,
-            @Size(max = 100) String reference) {
+            @Size(max = 100) String reference,
+            Long tripId,
+            Long driverId,
+            PaymentMethod paymentMethod) {
+
+        public ExpenseRequest(Long vehicleId, LocalDate expenseDate, ExpenseCategory category, BigDecimal amount,
+                String description, String reference) {
+            this(vehicleId, expenseDate, category, amount, description, reference, null, null, null);
+        }
     }
 
     public record ExpenseResponse(long id, VehicleRef vehicle, LocalDate expenseDate, ExpenseCategory category,
-            BigDecimal amount, String description, String reference) {
+            BigDecimal amount, String description, String reference, Long tripId,
+            com.fleetpro.fleet.Refs.DriverRef driver, PaymentMethod paymentMethod) {
     }
 
     @Transactional(readOnly = true)
     public PageResponse<ExpenseResponse> list(String q, Long vehicleId, ExpenseCategory category, LocalDate from,
             LocalDate to, Integer page, Integer size, String sort) {
+        return list(q, vehicleId, null, null, category, from, to, page, size, sort);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<ExpenseResponse> list(String q, Long vehicleId, Long driverId, Long tripId,
+            ExpenseCategory category, LocalDate from, LocalDate to, Integer page, Integer size, String sort) {
         var spec = Specs.<Expense>all(Specs.search(q, "description", "reference", "vehicle.registrationNumber"),
                 Specs.equal("vehicle.id", vehicleId), Specs.equal("category", category),
+                Specs.equal("driver.id", driverId), Specs.equal("trip.id", tripId),
                 Specs.between("expenseDate", from, to));
         var order = Sorting.parse(sort, SORTS, Sort.by(Sort.Order.desc("expenseDate"), Sort.Order.desc("id")));
         return PageResponse.of(expenses.findAll(spec, PageResponse.request(page, size, order)), ExpenseService::toResponse);
@@ -85,7 +107,12 @@ public class ExpenseService {
     }
 
     private void apply(Expense e, ExpenseRequest r) {
-        e.setVehicle(vehicles.requireReference(r.vehicleId()));
+        var vehicle = vehicles.requireReference(r.vehicleId());
+        e.setVehicle(vehicle);
+        e.setTrip(trips.tripOfVehicle(r.tripId(), vehicle));
+        e.setDriver(r.driverId() == null ? null : drivers.findById(r.driverId())
+                .orElseThrow(() -> new com.fleetpro.common.BadRequestException("Selected driver does not exist")));
+        e.setPaymentMethod(r.paymentMethod());
         e.setExpenseDate(r.expenseDate());
         e.setCategory(r.category());
         e.setAmount(r.amount());
@@ -95,6 +122,7 @@ public class ExpenseService {
 
     static ExpenseResponse toResponse(Expense e) {
         return new ExpenseResponse(e.getId(), VehicleRef.of(e.getVehicle()), e.getExpenseDate(), e.getCategory(),
-                e.getAmount(), e.getDescription(), e.getReference());
+                e.getAmount(), e.getDescription(), e.getReference(), e.getTrip() == null ? null : e.getTrip().getId(),
+                com.fleetpro.fleet.Refs.DriverRef.of(e.getDriver()), e.getPaymentMethod());
     }
 }

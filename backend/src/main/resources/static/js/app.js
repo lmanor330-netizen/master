@@ -16,11 +16,20 @@ import * as settings from './pages/settings.js';
 import * as gpsDevices from './pages/gps-devices.js';
 import * as gpsConnect from './pages/gps-connect.js';
 import * as gpsDevice from './pages/gps-device.js';
+import * as vehicle from './pages/vehicle.js';
+import * as driver from './pages/driver.js';
+import * as documents from './pages/documents.js';
+import * as profitability from './pages/profitability.js';
+import * as routeHistory from './pages/history.js';
+import * as geofences from './pages/geofences.js';
+import * as alerts from './pages/alerts.js';
+import { linkFromHash, showForgotPage, showLinkPage } from './account-links.js';
 
 /** Route name → page module (each exports render(container, ctx) returning an optional cleanup function). */
 const ROUTES = {
     dashboard, live, vehicles, drivers, trips, fuel, expenses, maintenance, reports, settings,
     'gps-devices': gpsDevices, 'gps-connect': gpsConnect, 'gps-device': gpsDevice,
+    vehicle, driver, documents, profitability, history: routeHistory, geofences, alerts,
 };
 
 let cleanup = null;
@@ -59,7 +68,10 @@ async function route() {
     if (!state.user) return;
     const { name, params } = parseHash();
     const page = ROUTES[name];
-    if (!page || !pageMeta(name)) {
+    const pm = page && pageMeta(name);
+    const needed = pm && (pm.perm || pm.parentMeta?.perm);
+    if (!pm || (needed && !(state.user.permissions || []).includes(needed))) {
+        if (pm) toast('You do not have access to that page.', 'warning');
         window.location.hash = `#/${APP.defaultRoute}`;
         return;
     }
@@ -117,7 +129,7 @@ function setFieldError(input, message) {
     err.hidden = !message;
 }
 
-function showLogin(message, tone = 'error') {
+function showLogin(message, tone = 'error', username = '') {
     stopPage();
     stopStatusPolling();
     closeModal();
@@ -126,8 +138,15 @@ function showLogin(message, tone = 'error') {
     showView('login');
     loginMessage(message, tone);
     const form = $('#login-form');
+    form.hidden = false;
+    $('#link-panel').hidden = true;
     form.password.value = '';
-    form.username.focus();
+    if (username) {
+        form.username.value = username;
+        form.password.focus();
+    } else {
+        form.username.focus();
+    }
 }
 
 async function login(e) {
@@ -195,6 +214,7 @@ function initLogin() {
         input.addEventListener('input', () => setFieldError(input, ''));
     }
     form.addEventListener('submit', login);
+    $('#forgot-link').addEventListener('click', () => showForgotPage(showLogin));
 }
 
 async function boot() {
@@ -205,6 +225,13 @@ async function boot() {
         if (state.user) showLogin('Your session has ended. Please sign in again.', 'warning');
     });
 
+    const link = linkFromHash();
+    if (link) {
+        // Invitation or reset link: handled before (and without) any existing session.
+        showView('login');
+        await showLinkPage(link, showLogin);
+        return;
+    }
     try {
         const user = await api('/api/auth/me');
         await enterApp(user);

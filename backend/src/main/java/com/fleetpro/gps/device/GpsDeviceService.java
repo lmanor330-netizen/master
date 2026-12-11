@@ -139,6 +139,9 @@ public class GpsDeviceService {
     }
 
     private final GpsDeviceRepository devices;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fleetpro.organization.SubscriptionService subscriptions;
     private final GpsDeviceAssignmentRepository assignments;
     private final GpsDeviceEventRepository events;
     private final VehicleRepository vehicles;
@@ -275,6 +278,10 @@ public class GpsDeviceService {
         if (r.vehicleId() != null && r.newVehicle() != null) {
             throw new BadRequestException("Choose an existing vehicle or add a new one, not both");
         }
+        if (r.newVehicle() != null && !currentUserHas(com.fleetpro.auth.Permission.FLEET_EDIT)) {
+            // Adding a vehicle is a fleet change: GPS operators link devices to existing vehicles only.
+            throw new org.springframework.security.access.AccessDeniedException("Adding vehicles needs fleet edit access");
+        }
         Long id = tx.execute(s -> {
             GpsDevice device = devices.findByOrganizationIdAndUniqueIdIgnoreCase(org(), uniqueId).orElse(null);
             if (device != null && !device.isArchived() && device.getRegistrationStatus() != RegistrationStatus.DISCOVERED) {
@@ -282,10 +289,10 @@ public class GpsDeviceService {
                         + device.getName() + "\"" + (device.getVehicle() == null ? ""
                                 : " on vehicle " + device.getVehicle().getRegistrationNumber()) + ".");
             }
+            subscriptions.checkCanAdd(com.fleetpro.organization.SubscriptionService.Resource.GPS_DEVICES, 1);
             boolean restored = device != null;
             if (device == null) {
                 device = new GpsDevice();
-                device.setOrganizationId(org());
                 device.setCreatedBy(actor);
             }
             String previousStatus = restored ? device.getRegistrationStatus().name() : null;
@@ -341,6 +348,7 @@ public class GpsDeviceService {
             if (d.getRegistrationStatus() != RegistrationStatus.DISCOVERED) {
                 throw new ConflictException("Device \"" + d.getName() + "\" is already managed in FleetPro");
             }
+            subscriptions.checkCanAdd(com.fleetpro.organization.SubscriptionService.Resource.GPS_DEVICES, 1);
             d.setDeviceType(type);
             if (type == DeviceType.IPHONE) {
                 d.setManufacturer("Apple");
@@ -363,6 +371,8 @@ public class GpsDeviceService {
     public int importAllDiscovered(String actor) {
         return tx.execute(s -> {
             int n = 0;
+            subscriptions.checkCanAdd(com.fleetpro.organization.SubscriptionService.Resource.GPS_DEVICES, (int) devices.findActiveForOrganization(org()).stream()
+                    .filter(d -> d.getRegistrationStatus() == RegistrationStatus.DISCOVERED).count());
             for (GpsDevice d : devices.findActiveForOrganization(org())) {
                 if (d.getRegistrationStatus() == RegistrationStatus.DISCOVERED) {
                     d.setDeviceType(d.getDeviceType() == null ? DeviceType.TRACKER : d.getDeviceType());
@@ -1119,5 +1129,10 @@ public class GpsDeviceService {
 
     private static OffsetDateTime now() {
         return OffsetDateTime.now(ZoneOffset.UTC);
+    }
+
+    private static boolean currentUserHas(com.fleetpro.auth.Permission p) {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> p.authority().equals(a.getAuthority()));
     }
 }

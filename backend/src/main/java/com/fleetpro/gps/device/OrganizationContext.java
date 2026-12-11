@@ -3,16 +3,13 @@ package com.fleetpro.gps.device;
 import org.springframework.stereotype.Component;
 
 /**
- * The organization whose GPS data the current request may see. FleetPro currently runs a single
- * organization, so this is always {@link #DEFAULT_ORGANIZATION}. GPS device queries go through it so
- * that per-company isolation can be introduced here (from the signed-in user) without touching callers.
+ * The organization whose GPS data the current request may see: the signed-in user's organization (or, for
+ * background jobs, the organization being processed). See {@link com.fleetpro.tenant.TenantContext}.
  */
 @Component
 public class OrganizationContext {
 
-    public static final long DEFAULT_ORGANIZATION = 1L;
-
     public long currentOrganizationId() {
-        return DEFAULT_ORGANIZATION;
+        return com.fleetpro.tenant.TenantContext.require();
     }
 }

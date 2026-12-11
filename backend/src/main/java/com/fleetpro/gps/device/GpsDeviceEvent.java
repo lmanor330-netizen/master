@@ -18,8 +18,9 @@ public class GpsDeviceEvent {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    @Column(name = "organization_id", nullable = false)
-    private long organizationId;
+    @org.hibernate.annotations.TenantId
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private Long organizationId;
     @Column(name = "device_id")
     private Long deviceId;
     @Column(name = "event_type", nullable = false, length = 40)
@@ -36,7 +37,6 @@ public class GpsDeviceEvent {
 
     public GpsDeviceEvent(long organizationId, Long deviceId, String eventType, boolean success, String message,
             String actor) {
-        this.organizationId = organizationId;
         this.deviceId = deviceId;
         this.eventType = eventType;
         this.success = success;
@@ -46,7 +46,7 @@ public class GpsDeviceEvent {
     }
 
     public Long getId() { return id; }
-    public long getOrganizationId() { return organizationId; }
+    public Long getOrganizationId() { return organizationId; }
     public Long getDeviceId() { return deviceId; }
     public String getEventType() { return eventType; }
     public boolean isSuccess() { return success; }

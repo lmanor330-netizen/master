@@ -35,9 +35,30 @@ public class AuthController {
         return Map.of("headerName", token.getHeaderName());
     }
 
+    public record RoleInfo(Role role, String label, java.util.Set<Permission> permissions) {
+    }
+
+    /** The fixed roles and what each may do (for the Roles page). */
+    @GetMapping("/api/auth/roles")
+    public java.util.List<RoleInfo> roles() {
+        return java.util.Arrays.stream(Role.values()).map(r -> new RoleInfo(r, r.label(), r.permissions())).toList();
+    }
+
     @GetMapping("/api/auth/me")
     public CurrentUser me(Authentication authentication) {
-        return CurrentUser.of(userService.require(authentication.getName()));
+        return userService.currentUser(authentication.getName());
+    }
+
+    public record OrganizationSwitch(@jakarta.validation.constraints.NotNull Long organizationId) {
+    }
+
+    /** Platform administrators only: work inside another organization. Membership is checked server-side. */
+    @PostMapping("/api/account/organization")
+    public CurrentUser switchOrganization(@Valid @RequestBody OrganizationSwitch body, Authentication authentication,
+            HttpServletRequest request) {
+        var org = userService.switchableOrganization(authentication.getName(), body.organizationId());
+        request.getSession().setAttribute(com.fleetpro.tenant.TenantContext.SESSION_ATTRIBUTE, org.getId());
+        return userService.currentUser(userService.require(authentication.getName()), org.getId());
     }
 
     public record PasswordChange(@NotBlank String currentPassword, @NotBlank String newPassword) {
@@ -54,5 +75,19 @@ public class AuthController {
         }
         request.changeSessionId();
         return ResponseEntity.noContent().build();
+    }
+
+    public record PreferencesChange(Boolean alertEmails) {
+    }
+
+    @GetMapping("/api/account/preferences")
+    public UserService.Preferences preferences(Authentication authentication) {
+        return userService.preferences(authentication.getName());
+    }
+
+    @org.springframework.web.bind.annotation.PutMapping("/api/account/preferences")
+    public UserService.Preferences updatePreferences(@RequestBody PreferencesChange body,
+            Authentication authentication) {
+        return userService.updatePreferences(authentication.getName(), body.alertEmails());
     }
 }

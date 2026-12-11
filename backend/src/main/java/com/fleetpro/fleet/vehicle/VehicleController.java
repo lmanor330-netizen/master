@@ -35,10 +35,26 @@ public class VehicleController {
     @GetMapping
     public PageResponse<VehicleResponse> list(@RequestParam(required = false) String q,
             @RequestParam(required = false) VehicleStatus status, @RequestParam(required = false) VehicleType type,
-            @RequestParam(required = false) Boolean hasGps,
+            @RequestParam(required = false) Boolean hasGps, @RequestParam(defaultValue = "false") boolean archived,
             @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
             @RequestParam(required = false) String sort) {
-        return service.list(q, status, type, hasGps, page, size, sort);
+        return service.list(q, status, type, hasGps, archived, page, size, sort);
+    }
+
+    @GetMapping("/{id}/assignments")
+    public List<VehicleService.AssignmentView> assignments(@PathVariable long id) {
+        return service.assignments(id);
+    }
+
+    /** Hides the vehicle from lists and pickers; its history stays in reports. */
+    @PostMapping("/{id}/archive")
+    public VehicleResponse archive(@PathVariable long id, Authentication auth) {
+        return service.archive(id, auth.getName());
+    }
+
+    @PostMapping("/{id}/restore")
+    public VehicleResponse restore(@PathVariable long id) {
+        return service.restore(id);
     }
 
     @GetMapping("/options")

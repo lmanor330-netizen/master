@@ -6,6 +6,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.springframework.stereotype.Service;
@@ -14,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fleetpro.config.GpsProperties;
 import com.fleetpro.gps.GpsService;
+import com.fleetpro.gps.TraccarSnapshotCache;
 import com.fleetpro.traccar.TraccarClient;
 import com.fleetpro.traccar.TraccarException;
 import com.fleetpro.traccar.dto.TraccarDevice;
@@ -53,10 +55,11 @@ public class DeviceConnectionService {
     private final GpsServerConfigService server;
     private final GpsProperties gps;
     private final TransactionTemplate tx;
+    private final TraccarSnapshotCache cache;
 
     public DeviceConnectionService(GpsDeviceService devices, GpsDeviceRepository repository,
             GpsDeviceEventRepository events, TraccarClient traccar, GpsServerConfigService server, GpsProperties gps,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions, TraccarSnapshotCache cache) {
         this.devices = devices;
         this.repository = repository;
         this.events = events;
@@ -64,6 +67,7 @@ public class DeviceConnectionService {
         this.server = server;
         this.gps = gps;
         this.tx = new TransactionTemplate(transactions);
+        this.cache = cache;
     }
 
     /** True for a position that can be shown on a map: flagged valid by the device, with real coordinates. */
@@ -178,8 +182,9 @@ public class DeviceConnectionService {
     }
 
     private void persist(long id, String connection, OffsetDateTime lastComm, TraccarPosition fix, String actor) {
-        tx.executeWithoutResult(s -> {
+        boolean changed = Boolean.TRUE.equals(tx.execute(s -> {
             GpsDevice d = devices.require(id);
+            boolean connectionChanged = !Objects.equals(d.getConnectionStatus(), connection);
             d.setConnectionStatus(connection);
             if (lastComm != null) {
                 d.setLastCommunication(lastComm);
@@ -187,6 +192,7 @@ public class DeviceConnectionService {
             if (fix != null) {
                 applyFix(d, fix);
                 if (d.getFirstFixTime() == null) {
+                    connectionChanged = true;
                     d.setFirstFixTime(fix.fixTime());
                     d.setFirstLatitude(fix.latitude());
                     d.setFirstLongitude(fix.longitude());
@@ -195,7 +201,13 @@ public class DeviceConnectionService {
                 }
             }
             repository.flush();
-        });
+            return connectionChanged;
+        }));
+        if (changed) {
+            // The device list, details page and live map read a short-lived snapshot of the GPS server. When this
+            // check sees a newer state (e.g. the device just came online), drop the snapshot so they show it too.
+            cache.invalidate();
+        }
     }
 
     static void applyFix(GpsDevice d, TraccarPosition fix) {

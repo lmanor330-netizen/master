@@ -5,6 +5,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+
+import com.fleetpro.tenant.TenantContext;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -35,7 +37,9 @@ public class TraccarSnapshotCache {
 
     private final TraccarClient traccar;
     private final Clock clock;
-    private volatile Snapshot current;
+    /** Latest snapshot per organization; one entry per organization with a GPS server. */
+    private final Map<Long, Snapshot> current = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<Long, Object> locks = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Autowired
     public TraccarSnapshotCache(TraccarClient traccar) {
@@ -51,38 +55,60 @@ public class TraccarSnapshotCache {
         return traccar.isConfigured();
     }
 
-    /** A snapshot at most {@link #TTL} old. Throws {@link com.fleetpro.traccar.TraccarException} on failure. */
+    /**
+     * A snapshot of the current organization's GPS server, at most {@link #TTL} old. Concurrent requests of the
+     * same organization share one upstream fetch; other organizations are not blocked. Throws
+     * {@link com.fleetpro.traccar.TraccarException} on failure.
+     */
     public Snapshot get() {
-        Snapshot s = current;
+        long org = TenantContext.current();
+        Snapshot s = current.get(org);
         if (s != null && s.fetchedAt().plus(TTL).isAfter(clock.instant())) {
             return s;
         }
-        synchronized (this) {
-            s = current;
+        synchronized (lock(org)) {
+            s = current.get(org);
             if (s != null && s.fetchedAt().plus(TTL).isAfter(clock.instant())) {
                 return s;
             }
-            return fetch();
+            return fetch(org);
         }
     }
 
     /** Always fetches (manual synchronization). */
-    public synchronized Snapshot refresh() {
-        return fetch();
+    public Snapshot refresh() {
+        long org = TenantContext.current();
+        synchronized (lock(org)) {
+            return fetch(org);
+        }
     }
 
-    /** Drops the cached snapshot, for example after a device was created or deleted. */
+    /**
+     * Drops the current organization's snapshot, for example after a device was created or deleted. Outside an
+     * organization (tests, platform tasks) all snapshots are dropped.
+     */
     public void invalidate() {
-        current = null;
+        long org = TenantContext.current();
+        if (org > 0) {
+            current.remove(org);
+        } else {
+            current.clear();
+        }
     }
 
-    private Snapshot fetch() {
+    private Object lock(long org) {
+        return locks.computeIfAbsent(org, k -> new Object());
+    }
+
+    private Snapshot fetch(long org) {
         List<TraccarDevice> devices = traccar.getDevices();
         Map<Long, TraccarPosition> positions = traccar.getLatestPositions().stream()
                 .collect(Collectors.toMap(TraccarPosition::deviceId, Function.identity(),
                         (a, b) -> a.id() >= b.id() ? a : b));
         Snapshot s = new Snapshot(clock.instant(), devices, positions);
-        current = s;
+        if (org > 0) {
+            current.put(org, s);
+        }
         return s;
     }
 }

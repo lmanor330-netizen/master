@@ -3,7 +3,7 @@ package com.fleetpro.gps.device;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
-import com.fleetpro.common.BaseEntity;
+import com.fleetpro.tenant.TenantEntity;
 import com.fleetpro.fleet.vehicle.Vehicle;
 
 import jakarta.persistence.Column;
@@ -18,10 +18,8 @@ import jakarta.persistence.Table;
 /** A GPS device managed in FleetPro and (once registered) mapped to a device on the Traccar server. */
 @Entity
 @Table(name = "gps_device")
-public class GpsDevice extends BaseEntity {
+public class GpsDevice extends TenantEntity {
 
-    @Column(name = "organization_id", nullable = false)
-    private long organizationId = OrganizationContext.DEFAULT_ORGANIZATION;
     @Column(nullable = false, length = 100)
     private String name;
     @Column(name = "unique_id", length = 64)
@@ -80,8 +78,6 @@ public class GpsDevice extends BaseEntity {
 
     public boolean isArchived() { return archivedAt != null; }
 
-    public long getOrganizationId() { return organizationId; }
-    public void setOrganizationId(long organizationId) { this.organizationId = organizationId; }
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
     public String getUniqueId() { return uniqueId; }

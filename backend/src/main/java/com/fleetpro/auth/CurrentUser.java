@@ -1,10 +1,17 @@
 package com.fleetpro.auth;
 
-/** The signed-in user as returned to the browser. Contains no credentials. */
-public record CurrentUser(String username, String fullName, Role role, boolean canEdit, boolean admin) {
+import java.util.List;
+import java.util.Set;
 
-    public static CurrentUser of(AppUser user) {
-        return new CurrentUser(user.getUsername(), user.getFullName(), user.getRole(),
-                user.getRole().canEdit(), user.getRole() == Role.ADMIN);
+/**
+ * The signed-in user as returned to the browser. Contains no credentials. {@code permissions} only drives what the
+ * browser shows; the backend enforces them on every request.
+ */
+public record CurrentUser(String username, String fullName, Role role, String roleLabel, boolean canEdit,
+        boolean admin, boolean superAdmin, Set<Permission> permissions, Long organizationId, String organizationName,
+        Long homeOrganizationId, boolean onboardingCompleted, List<OrganizationOption> organizations) {
+
+    /** Organizations a platform super admin may switch to. Empty for everyone else. */
+    public record OrganizationOption(Long id, String name, String status) {
     }
 }

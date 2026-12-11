@@ -3,7 +3,7 @@ package com.fleetpro.fleet.maintenance;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-import com.fleetpro.common.BaseEntity;
+import com.fleetpro.tenant.TenantEntity;
 import com.fleetpro.fleet.vehicle.Vehicle;
 
 import jakarta.persistence.Column;
@@ -17,7 +17,7 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "maintenance_record")
-public class MaintenanceRecord extends BaseEntity {
+public class MaintenanceRecord extends TenantEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "vehicle_id", nullable = false)
@@ -43,6 +43,27 @@ public class MaintenanceRecord extends BaseEntity {
     private BigDecimal nextServiceOdometer;
     private String notes;
 
+    @Column(name = "parts")
+    private String parts;
+
+    @Column(name = "parts_cost")
+    private BigDecimal partsCost;
+
+    @Column(name = "labour_cost")
+    private BigDecimal labourCost;
+
+    @Column(name = "invoice_number")
+    private String invoiceNumber;
+
+    @Column(name = "downtime_days")
+    private BigDecimal downtimeDays;
+
+    @Column(name = "interval_km")
+    private BigDecimal intervalKm;
+
+    @Column(name = "interval_days")
+    private Integer intervalDays;
+
     public Vehicle getVehicle() { return vehicle; }
     public void setVehicle(Vehicle vehicle) { this.vehicle = vehicle; }
     public ServiceType getServiceType() { return serviceType; }
@@ -67,4 +88,19 @@ public class MaintenanceRecord extends BaseEntity {
     public void setNextServiceOdometer(BigDecimal nextServiceOdometer) { this.nextServiceOdometer = nextServiceOdometer; }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+
+    public String getParts() { return parts; }
+    public void setParts(String parts) { this.parts = parts; }
+    public BigDecimal getPartsCost() { return partsCost; }
+    public void setPartsCost(BigDecimal partsCost) { this.partsCost = partsCost; }
+    public BigDecimal getLabourCost() { return labourCost; }
+    public void setLabourCost(BigDecimal labourCost) { this.labourCost = labourCost; }
+    public String getInvoiceNumber() { return invoiceNumber; }
+    public void setInvoiceNumber(String invoiceNumber) { this.invoiceNumber = invoiceNumber; }
+    public BigDecimal getDowntimeDays() { return downtimeDays; }
+    public void setDowntimeDays(BigDecimal downtimeDays) { this.downtimeDays = downtimeDays; }
+    public BigDecimal getIntervalKm() { return intervalKm; }
+    public void setIntervalKm(BigDecimal intervalKm) { this.intervalKm = intervalKm; }
+    public Integer getIntervalDays() { return intervalDays; }
+    public void setIntervalDays(Integer intervalDays) { this.intervalDays = intervalDays; }
 }

@@ -1,5 +1,6 @@
 // GPS device details (#/gps-device?id=N): status, hardware, vehicle link and history, sensors, setup
 // instructions, troubleshooting (live connection check) and the device's event history.
+import { can } from '../crud.js';
 import { api } from '../api.js';
 import {
     $, alertHtml, badge, busy, cardHtml, DASH, emptyHtml, errorHtml, esc, fmtDate, fmtDateTime, fmtNumber, icon, label,
@@ -52,7 +53,7 @@ export async function render(container, { meta, params }) {
     }
 
     function draw({ device: d, guide, assignments, history }, liveVehicle) {
-        const canEdit = state.user.canEdit;
+        const canEdit = can('GPS_MANAGE');
         const discovered = d.state === 'DISCOVERED';
         const actions = canEdit ? `
             ${discovered ? `<button type="button" class="btn btn-primary" data-import>${icon('download')}Import device</button>` : `

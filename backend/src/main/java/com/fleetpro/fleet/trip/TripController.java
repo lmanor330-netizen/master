@@ -56,6 +56,23 @@ public class TripController {
         return service.update(id, request);
     }
 
+    @org.springframework.web.bind.annotation.PostMapping("/{id}/start")
+    public TripResponse start(@PathVariable long id,
+            @Valid @RequestBody(required = false) TripService.StartRequest request) {
+        return service.start(id, request);
+    }
+
+    @org.springframework.web.bind.annotation.PostMapping("/{id}/complete")
+    public TripResponse complete(@PathVariable long id,
+            @Valid @RequestBody(required = false) TripService.CompleteRequest request) {
+        return service.complete(id, request);
+    }
+
+    @org.springframework.web.bind.annotation.PostMapping("/{id}/cancel")
+    public TripResponse cancel(@PathVariable long id) {
+        return service.cancel(id);
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable long id) {

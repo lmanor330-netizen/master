@@ -2,7 +2,7 @@ import { api } from '../api.js';
 import { barChart, donutChart, legendHtml, monthLabel } from '../charts.js';
 import { FleetMap, LEGEND, locationText, speedText, vehicleKey, vehicleTitle } from '../map.js';
 import {
-    $, badge, cardHtml, change, deltaHtml, demoBadge, emptyHtml, errorHtml, esc, fmtAgo, fmtDateTime, fmtKm, fmtLitres, fmtMoney,
+    $, $$, badge, cardHtml, change, deltaHtml, demoBadge, emptyHtml, errorHtml, esc, fmtAgo, fmtDateTime, fmtKm, fmtLitres, fmtMoney,
     fmtNumber, fmtPercent, icon, kpiHtml, rowState, setKpi, skeletonRows, state,
 } from '../ui.js';
 import { chartCard, chartSet, kpiRow, loadSummary, loadTrends, monthToDate, moneyCompact, pageHead } from './common.js';
@@ -18,6 +18,7 @@ export function render(container, { meta }) {
     container.innerHTML = `
       ${pageHead(meta, actions)}
       <div data-notice></div>
+      <div data-onboarding></div>
 
       ${kpiRow([
         kpiHtml({ label: 'Total vehicles', key: 'total', iconName: 'truck', tone: 'info', loading: true, href: '#/vehicles' }),
@@ -33,6 +34,12 @@ export function render(container, { meta }) {
         kpiHtml({ label: 'Maintenance due', key: 'due', iconName: 'calendar-clock', tone: 'warning', loading: true, href: '#/maintenance' }),
         kpiHtml({ label: 'Overdue services', key: 'overdue', iconName: 'triangle-alert', tone: 'error', loading: true, href: '#/maintenance' }),
       ], 'data-ops-kpis')}
+      ${kpiRow([
+        kpiHtml({ label: 'Idling', key: 'idling', iconName: 'hourglass', tone: 'info', loading: true, href: '#/live' }),
+        kpiHtml({ label: 'Without GPS', key: 'nogps', iconName: 'satellite', tone: 'violet', loading: true, href: '#/gps-devices' }),
+        kpiHtml({ label: 'Open alerts', key: 'alerts', iconName: 'bell-ring', tone: 'error', loading: true, href: '#/alerts?status=OPEN' }),
+        kpiHtml({ label: 'Documents expiring', key: 'docs', iconName: 'file-badge', tone: 'warning', loading: true, href: '#/documents' }),
+      ], 'data-watch-kpis')}
       <div data-ops-error></div>
 
       <div class="grid grid-main-side">
@@ -68,6 +75,8 @@ export function render(container, { meta }) {
     const map = new FleetMap($('[data-map]', container));
     const liveKpis = $('[data-live-kpis]', container);
     const opsKpis = $('[data-ops-kpis]', container);
+    const watchKpis = $('[data-watch-kpis]', container);
+    const has = (p) => (state.user.permissions || []).includes(p);
     const vehiclesBody = $('[data-vehicles]', container);
 
     // ---- Live data (15 s) ----
@@ -80,6 +89,8 @@ export function render(container, { meta }) {
         setKpi(liveKpis, 'moving', fmtNumber(c.moving), pct(c.moving));
         setKpi(liveKpis, 'parked', fmtNumber(c.parked), pct(c.parked));
         setKpi(liveKpis, 'offline', fmtNumber(c.offline), c.unknown ? `+ ${fmtNumber(c.unknown)} unknown` : pct(c.offline));
+        setKpi(watchKpis, 'idling', fmtNumber(c.idling ?? 0), (c.idling ?? 0) ? 'Engine on, not moving' : 'Needs ignition-reporting devices');
+        setKpi(watchKpis, 'nogps', fmtNumber(c.noGps), c.noGps ? 'Vehicles with no GPS device linked' : 'Every vehicle has a device');
 
         statusChart?.destroy();
         const segments = [
@@ -118,24 +129,94 @@ export function render(container, { meta }) {
         $('[data-retry]', vehiclesBody)?.addEventListener('click', () => window.dispatchEvent(new HashChangeEvent('hashchange')));
         $('[data-updated]', container).textContent = 'Live data could not be loaded.';
         ['total', 'moving', 'parked', 'offline'].forEach((k) => setKpi(liveKpis, k, '—', 'GPS unavailable'));
+        ['idling', 'nogps'].forEach((k) => setKpi(watchKpis, k, '—', 'GPS unavailable'));
     });
+
+    // ---- Alerts and expiring documents ----
+    async function loadWatch() {
+        if (has('GPS_VIEW')) {
+            try {
+                const [open, critical] = await Promise.all([api('/api/alerts?status=OPEN&size=1'), api('/api/alerts?status=OPEN&severity=CRITICAL&size=1')]);
+                if (alive) setKpi(watchKpis, 'alerts', fmtNumber(open.total), critical.total ? `${fmtNumber(critical.total)} critical` : open.total ? 'None critical' : 'All clear');
+            } catch {
+                if (alive) setKpi(watchKpis, 'alerts', '—', 'Could not load');
+            }
+        } else {
+            setKpi(watchKpis, 'alerts', '—', 'Not available for your role');
+        }
+        try {
+            const docs = await api('/api/documents/expiring?days=30');
+            const expired = docs.filter((d) => d.daysToExpiry < 0).length;
+            if (alive) setKpi(watchKpis, 'docs', fmtNumber(docs.length), expired ? `${fmtNumber(expired)} already expired` : 'Within 30 days');
+        } catch {
+            if (alive) setKpi(watchKpis, 'docs', '—', 'Could not load');
+        }
+    }
+    loadWatch();
+
+    // ---- Getting-started checklist (administrators, until hidden) ----
+    async function loadOnboarding() {
+        const box = $('[data-onboarding]', container);
+        if (!has('SETTINGS_MANAGE')) return;
+        let list;
+        try {
+            list = await api('/api/organization/onboarding');
+        } catch {
+            return;
+        }
+        if (!alive || list.dismissed) return;
+        const pct = Math.round((list.done / list.total) * 100);
+        box.innerHTML = cardHtml({
+            title: list.done === list.total ? 'You are all set' : 'Get started with FleetPro', iconName: 'rocket',
+            subtitle: `${list.done} of ${list.total} steps done. Each step is checked from your real data.`,
+            actions: `<button type="button" class="btn btn-sm btn-ghost" data-dismiss>${icon('x')}Hide checklist</button>`,
+            attrs: 'data-checklist',
+            body: `<div class="meter"><span class="w-${Math.round(pct / 5) * 5}"></span></div>
+              <ol class="checklist">${list.steps.map((s) => `<li class="${s.done ? 'is-done' : ''}"><a href="${esc(s.link)}">
+                <span class="check-mark">${icon(s.done ? 'circle-check' : 'circle')}</span>
+                <span class="check-text"><strong>${esc(s.title)}</strong>${s.optional ? ' <span class="tag">Optional</span>' : ''}<span class="muted small">${esc(s.description)}</span></span>
+                ${s.done ? '' : icon('chevron-right')}</a></li>`).join('')}</ol>`,
+        });
+        $('[data-dismiss]', box).addEventListener('click', async () => {
+            try {
+                await api('/api/organization/onboarding/dismiss', { method: 'POST' });
+                box.innerHTML = '';
+            } catch (err) {
+                // keep it visible
+            }
+        });
+    }
+    loadOnboarding();
 
     // ---- Operations, trends and activity (on load and every minute) ----
     async function loadOps() {
         try {
-            const [summary, mtd, months] = await Promise.all([loadSummary(), monthToDate(), loadTrends()]);
+            // Money and trend charts only for roles that may see finance; everyone gets the fleet counts.
+            const finance = has('FINANCE_VIEW');
+            const [summary, mtd, months] = await Promise.all([loadSummary(), finance ? monthToDate() : null, finance ? loadTrends() : null]);
             if (!alive) return;
-            const c = mtd.cur;
-            const p = mtd.prev;
             setKpi(liveKpis, 'drivers', fmtNumber(summary.drivers.active), `${fmtNumber(summary.drivers.assigned)} assigned to vehicles`);
             setKpi(opsKpis, 'trips', fmtNumber(summary.trips.inProgress), `${fmtNumber(summary.trips.planned)} planned`);
-            setKpi(opsKpis, 'cost', fmtMoney(c.money.totalCost, { compact: true }), deltaHtml(change(c.money.totalCost, p.money.totalCost)) || 'Fuel + expenses + maintenance');
-            setKpi(opsKpis, 'distance', fmtKm(c.util.distanceKm), deltaHtml(change(c.util.distanceKm, p.util.distanceKm), { higherIsGood: true }) || 'Completed trips, month to date');
+            if (finance) {
+                const c = mtd.cur;
+                const p = mtd.prev;
+                setKpi(opsKpis, 'cost', fmtMoney(c.money.totalCost, { compact: true }), deltaHtml(change(c.money.totalCost, p.money.totalCost)) || 'Fuel + expenses + maintenance');
+                setKpi(opsKpis, 'distance', fmtKm(c.util.distanceKm), deltaHtml(change(c.util.distanceKm, p.util.distanceKm), { higherIsGood: true }) || 'Completed trips, month to date');
+            } else {
+                setKpi(opsKpis, 'cost', '—', 'Not part of your role');
+                setKpi(opsKpis, 'distance', '—', 'Not part of your role');
+            }
             setKpi(opsKpis, 'due', fmtNumber(summary.maintenance.dueSoon), `${fmtNumber(summary.maintenance.scheduled)} scheduled in total`);
             setKpi(opsKpis, 'overdue', fmtNumber(summary.maintenance.overdue), summary.maintenance.overdue ? 'Needs attention' : 'Nothing overdue');
             $('[data-ops-error]', container).innerHTML = '';
 
             charts.destroy();
+            if (!finance) {
+                $$('[data-chart="utilization"], [data-chart="fuel"], [data-chart="costs"]', container).forEach((el) => {
+                    el.innerHTML = emptyHtml('Trends with costs are shown to roles with finance access.', { iconName: 'lock' });
+                });
+                return;
+            }
             const labels = months.map((m) => monthLabel(m.month) + (m.partial ? '*' : ''));
             charts.add(barChart($('[data-chart="utilization"]', container), {
                 labels, series: [{ name: 'Utilization', values: months.map((m) => Number(m.utilizationPercent)), cls: 's1' }],

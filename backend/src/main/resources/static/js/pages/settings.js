@@ -7,16 +7,22 @@ import {
     options, state, toast,
 } from '../ui.js';
 import { pageHead } from './common.js';
+import * as adminTabs from './settings-admin.js';
 
 const DEFAULT_ACCENT = '#2563EB';
 
 export function render(container, { refreshConfig, params, meta }) {
     const admin = state.user.admin;
+    const has = (p) => (state.user.permissions || []).includes(p);
+    const settingsAdmin = has('SETTINGS_MANAGE');
     const sections = [
-        ...(admin ? [['general', 'General', 'building-2'], ['traccar', 'Traccar GPS', 'satellite']] : []),
-        ['appearance', 'Appearance', 'palette'],
-        ...(admin ? [['users', 'Users', 'users']] : []),
+        ...(settingsAdmin ? [['company', 'Company', 'building-2'], ['general', 'General', 'sliders-horizontal'], ['traccar', 'GPS server', 'satellite']] : []),
+        ...(has('USERS_MANAGE') ? [['users', 'Users', 'users']] : []),
         ['roles', 'Roles & permissions', 'shield-check'],
+        ...(settingsAdmin ? [['subscription', 'Subscription', 'credit-card']] : []),
+        ...(has('AUDIT_VIEW') ? [['audit', 'Audit log', 'scroll-text']] : []),
+        ...(has('PLATFORM_ADMIN') ? [['organizations', 'Organizations', 'building'], ['plans', 'Plans', 'list-checks']] : []),
+        ['appearance', 'Appearance', 'palette'],
         ['account', 'My account', 'user'],
     ];
     let current = sections.some(([k]) => k === params.get('tab')) ? params.get('tab') : sections[0][0];
@@ -31,7 +37,16 @@ export function render(container, { refreshConfig, params, meta }) {
         <div data-content></div>
       </div>`;
     const content = $('[data-content]', container);
-    const views = { general, traccar, appearance, users, roles, account };
+    const views = {
+        general, traccar, appearance, account,
+        company: () => adminTabs.company(content),
+        users: () => adminTabs.users(content),
+        roles: () => adminTabs.roles(content),
+        subscription: () => adminTabs.subscription(content),
+        audit: () => adminTabs.audit(content),
+        organizations: () => adminTabs.organizations(content),
+        plans: () => adminTabs.plans(content),
+    };
 
     const show = () => {
         applyBranding(); // drop any unsaved accent preview
@@ -363,105 +378,6 @@ export function render(container, { refreshConfig, params, meta }) {
                 $('[data-result]', content).innerHTML = alertHtml('error', esc(err.message));
             }
         }));
-    }
-
-    // ---- Users -----------------------------------------------------------------------------
-    async function users() {
-        let list;
-        try {
-            list = await api('/api/users');
-        } catch (err) {
-            failed(err, users);
-            return;
-        }
-        const roles = options(['ADMIN', 'MANAGER', 'VIEWER']);
-        const roleTone = { ADMIN: 'violet', MANAGER: 'info', VIEWER: '' };
-        content.innerHTML = cardHtml({
-            title: 'Users', iconName: 'users', subtitle: `${list.length} user${list.length === 1 ? '' : 's'} can sign in to ${esc(APP.productName)}.`,
-            actions: `<button type="button" class="btn btn-primary" data-add>${icon('user-plus')}Add user</button>`,
-            bodyClass: 'flush',
-            body: list.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>User</th><th>Role</th><th>Status</th><th class="num"><span class="sr-only">Actions</span></th></tr></thead><tbody>
-              ${list.map((u, i) => `<tr><td><div class="entity">${avatarHtml(u.fullName || u.username)}<div class="entity-text"><span class="entity-title">${esc(u.fullName || u.username)}${u.username === state.user.username ? ' <span class="tag">You</span>' : ''}</span><span class="entity-sub">${esc(u.username)}</span></div></div></td>
-                <td>${badge(u.role, { tone: roleTone[u.role] })}</td><td>${badge(u.enabled ? 'ACTIVE' : 'INACTIVE', { text: u.enabled ? 'Enabled' : 'Disabled' })}</td>
-                <td class="actions-cell"><div class="row-actions">
-                  <button type="button" class="btn btn-ghost btn-icon btn-sm" data-edit="${i}" aria-label="Edit ${esc(u.username)}" data-tooltip="Edit">${icon('pencil')}</button>
-                  ${u.username === state.user.username ? '' : `<button type="button" class="btn btn-ghost btn-icon btn-sm btn-danger" data-delete="${i}" aria-label="Delete ${esc(u.username)}" data-tooltip="Delete">${icon('trash-2')}</button>`}
-                </div></td></tr>`).join('')}
-              </tbody></table></div>` : emptyHtml('No users.'),
-        });
-        $('[data-add]', content).addEventListener('click', () => formDialog({
-            title: 'Add user',
-            fields: [
-                { name: 'username', label: 'Username', required: true, maxlength: 100, autocomplete: 'off', hint: 'Letters, digits, . _ @ - (3–100 characters)' },
-                { name: 'fullName', label: 'Full name', maxlength: 150 },
-                { name: 'role', label: 'Role', type: 'select', required: true, options: roles, hint: 'See Roles & permissions.' },
-                { name: 'password', label: 'Initial password', type: 'password', required: true, minlength: 10, autocomplete: 'new-password', hint: 'At least 10 characters.' },
-            ],
-            values: { role: 'VIEWER' },
-            submitLabel: 'Add user',
-            onSubmit: async (v) => {
-                await api('/api/users', { method: 'POST', body: v });
-                toast('User added', 'success');
-                users();
-            },
-        }));
-        $$('[data-edit]', content).forEach((b) => b.addEventListener('click', () => {
-            const u = list[Number(b.dataset.edit)];
-            const self = u.username === state.user.username;
-            formDialog({
-                title: `Edit ${u.username}`,
-                fields: [
-                    { name: 'fullName', label: 'Full name', maxlength: 150 },
-                    ...(self ? [] : [
-                        { name: 'role', label: 'Role', type: 'select', required: true, options: roles },
-                        { name: 'enabled', label: 'Account enabled', type: 'checkbox' },
-                        { name: 'password', label: 'New password', type: 'password', minlength: 10, autocomplete: 'new-password',
-                            hint: 'Leave blank to keep the current password. Changing it signs the user out.' },
-                    ]),
-                ],
-                values: u,
-                onSubmit: async (v) => {
-                    await api(`/api/users/${u.id}`, { method: 'PUT', body: v });
-                    toast('User updated', 'success');
-                    users();
-                },
-            });
-        }));
-        $$('[data-delete]', content).forEach((b) => b.addEventListener('click', async () => {
-            const u = list[Number(b.dataset.delete)];
-            if (!(await confirmDialog(`Delete user ${u.username}? They will no longer be able to sign in.`, 'Delete user', { title: 'Delete user' }))) return;
-            try {
-                await api(`/api/users/${u.id}`, { method: 'DELETE' });
-                toast('User deleted', 'success');
-                users();
-            } catch (err) {
-                toast(err.message, 'error');
-            }
-        }));
-    }
-
-    // ---- Roles & permissions ---------------------------------------------------------------
-    function roles() {
-        const yes = `<span class="yes" aria-label="Allowed">${icon('circle-check', { size: 17 })}</span>`;
-        const no = `<span class="no" aria-label="Not allowed">${icon('circle-x', { size: 17 })}</span>`;
-        const rows = [
-            ['View dashboard, live tracking and records', true, true, true],
-            ['View reports and export CSV', true, true, true],
-            ['Add, edit and delete vehicles, drivers, trips', true, true, false],
-            ['Record fuel, expenses and maintenance', true, true, false],
-            ['Start and complete trips, complete services', true, true, false],
-            ['Traccar GPS and general settings', true, false, false],
-            ['Brand colour and company name', true, false, false],
-            ['Add, edit and remove users', true, false, false],
-            ['Change own password and theme', true, true, true],
-        ];
-        content.innerHTML = cardHtml({
-            title: 'Roles & permissions', iconName: 'shield-check',
-            subtitle: `Your role: ${badge(state.user.role)}. Roles are fixed and enforced by the server; an administrator assigns them under Users.`,
-            bodyClass: 'flush',
-            body: `<div class="table-wrap"><table class="data perm-table"><thead><tr><th>Permission</th><th>Admin</th><th>Manager</th><th>Viewer</th></tr></thead>
-              <tbody>${rows.map(([t, a, m, v]) => `<tr><td>${esc(t)}</td><td>${a ? yes : no}</td><td>${m ? yes : no}</td><td>${v ? yes : no}</td></tr>`).join('')}</tbody></table></div>`,
-        });
     }
 
     // ---- My account ------------------------------------------------------------------------

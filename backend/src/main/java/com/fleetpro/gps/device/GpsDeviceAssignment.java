@@ -17,6 +17,9 @@ public class GpsDeviceAssignment {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @org.hibernate.annotations.TenantId
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private Long organizationId;
     @Column(name = "device_id", nullable = false)
     private Long deviceId;
     @Column(name = "vehicle_id", nullable = false)

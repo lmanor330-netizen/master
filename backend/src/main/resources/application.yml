@@ -1,4 +1,9 @@
 spring:
+  servlet:
+    multipart:
+      # Document uploads: files are checked again in DocumentService (type by content, size per file).
+      max-file-size: 6MB
+      max-request-size: 7MB
   application:
     name: fleetpro-backend
   main:
@@ -91,6 +96,32 @@ fleetpro:
     auto-sync: ${GPS_AUTO_SYNC:true}
     sync-interval: ${GPS_SYNC_INTERVAL:2m}
     stale-after: ${GPS_STALE_AFTER:30m}
+  documents:
+    # Largest accepted upload, per file. Files are stored in PostgreSQL (persistent), not on local disk.
+    max-file-bytes: ${FLEETPRO_DOCUMENT_MAX_BYTES:5242880}
+  # Time zone for alert messages, working hours and CSV exports.
+  timezone: ${FLEETPRO_TIMEZONE:${FLEETPRO_TIME_ZONE:Asia/Kolkata}}
+  # Public address of this app, used only for links in alert emails (optional).
+  public-url: ${FLEETPRO_PUBLIC_URL:}
+  history:
+    # Longest route-history period one request may ask for, and the most points drawn on the map.
+    max-days: ${FLEETPRO_HISTORY_MAX_DAYS:7}
+    max-map-points: ${FLEETPRO_HISTORY_MAX_MAP_POINTS:3000}
+  alerts:
+    enabled: ${FLEETPRO_ALERTS_ENABLED:true}
+    interval: ${FLEETPRO_ALERTS_INTERVAL:30s}
+    retention-days: ${FLEETPRO_ALERTS_RETENTION_DAYS:365}
+    # Alert emails need an SMTP server (SPRING_MAIL_HOST, SPRING_MAIL_PORT, SPRING_MAIL_USERNAME,
+    # SPRING_MAIL_PASSWORD) and a sender address. Without both, alerts are in-app only.
+    mail-from: ${FLEETPRO_ALERT_MAIL_FROM:}
+    mail-per-hour: ${FLEETPRO_ALERT_MAIL_PER_HOUR:60}
+  traccar:
+    # TRACCAR_URL/EMAIL/PASSWORD apply to this organization only; other companies connect their own GPS server
+    # in Settings. Prevents one company's GPS account from being shared with every other company.
+    environment-organization: ${FLEETPRO_TRACCAR_ENVIRONMENT_ORGANIZATION:1}
+    # GPS server URLs entered in Settings may not point at private or internal addresses unless this is true
+    # (self-hosted Traccar on the same private network).
+    allow-private-hosts: ${FLEETPRO_TRACCAR_ALLOW_PRIVATE_HOSTS:false}
 
 logging:
   level:

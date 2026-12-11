@@ -19,6 +19,7 @@ import com.fleetpro.common.Specs;
 import com.fleetpro.common.Text;
 import com.fleetpro.fleet.Refs.DriverRef;
 import com.fleetpro.fleet.driver.Driver;
+import com.fleetpro.fleet.driver.DriverAssignment;
 import com.fleetpro.fleet.driver.DriverRepository;
 import com.fleetpro.gps.device.DeviceLinker;
 import com.fleetpro.gps.device.GpsDevice;
@@ -44,14 +45,21 @@ public class VehicleService {
             "type", "vehicleType", "odometer", "odometerKm", "status", "status", "make", "make");
 
     private final VehicleRepository vehicles;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fleetpro.organization.SubscriptionService subscriptions;
     private final DriverRepository drivers;
     private final EntityManager em;
     private final GpsDeviceRepository gpsDevices;
     private final DeviceLinker linker;
     private final OrganizationContext organization;
 
+    private final com.fleetpro.fleet.driver.DriverAssignmentRepository assignments;
+
     public VehicleService(VehicleRepository vehicles, DriverRepository drivers, EntityManager em,
-            GpsDeviceRepository gpsDevices, DeviceLinker linker, OrganizationContext organization) {
+            GpsDeviceRepository gpsDevices, DeviceLinker linker, OrganizationContext organization,
+            com.fleetpro.fleet.driver.DriverAssignmentRepository assignments) {
+        this.assignments = assignments;
         this.vehicles = vehicles;
         this.drivers = drivers;
         this.em = em;
@@ -75,21 +83,61 @@ public class VehicleService {
             VehicleStatus status,
             @Size(max = 1000) String notes,
             Long gpsDeviceId,
-            Boolean replaceDevice) {
+            Boolean replaceDevice,
+            @jakarta.validation.Valid VehicleDetails details) {
 
         /** Without GPS device fields (older clients and internal callers). */
         public VehicleRequest(String registrationNumber, String name, VehicleType vehicleType, String make,
                 String model, Integer manufactureYear, FuelType fuelType, BigDecimal capacityTonnes,
                 BigDecimal odometerKm, Long traccarDeviceId, Long driverId, VehicleStatus status, String notes) {
             this(registrationNumber, name, vehicleType, make, model, manufactureYear, fuelType, capacityTonnes,
-                    odometerKm, traccarDeviceId, driverId, status, notes, null, null);
+                    odometerKm, traccarDeviceId, driverId, status, notes, null, null, null);
+        }
+
+        public VehicleRequest(String registrationNumber, String name, VehicleType vehicleType, String make,
+                String model, Integer manufactureYear, FuelType fuelType, BigDecimal capacityTonnes,
+                BigDecimal odometerKm, Long traccarDeviceId, Long driverId, VehicleStatus status, String notes,
+                Long gpsDeviceId, Boolean replaceDevice) {
+            this(registrationNumber, name, vehicleType, make, model, manufactureYear, fuelType, capacityTonnes,
+                    odometerKm, traccarDeviceId, driverId, status, notes, gpsDeviceId, replaceDevice, null);
+        }
+    }
+
+    /** Ownership, registration and insurance. Omitted in a request = unchanged. */
+    public record VehicleDetails(
+            OwnershipType ownershipType,
+            @Size(max = 150) String ownerName,
+            @Size(max = 40) String chassisNumber,
+            @Size(max = 40) String engineNumber,
+            java.time.LocalDate registrationDate,
+            java.time.LocalDate registrationExpiry,
+            @Size(max = 120) String insuranceProvider,
+            @Size(max = 60) String insurancePolicyNumber,
+            java.time.LocalDate insuranceExpiry,
+            java.time.LocalDate purchaseDate,
+            @DecimalMin("0") BigDecimal purchasePrice) {
+
+        static VehicleDetails of(Vehicle v) {
+            return new VehicleDetails(v.getOwnershipType(), v.getOwnerName(), v.getChassisNumber(),
+                    v.getEngineNumber(), v.getRegistrationDate(), v.getRegistrationExpiry(), v.getInsuranceProvider(),
+                    v.getInsurancePolicyNumber(), v.getInsuranceExpiry(), v.getPurchaseDate(), v.getPurchasePrice());
+        }
+    }
+
+    /** A period in which a driver drove the vehicle. */
+    public record AssignmentView(long id, long vehicleId, String registrationNumber, long driverId, String driverName,
+            java.time.OffsetDateTime assignedAt, java.time.OffsetDateTime unassignedAt, String assignedBy) {
+        public static AssignmentView of(DriverAssignment a) {
+            return new AssignmentView(a.getId(), a.getVehicle().getId(), a.getVehicle().getRegistrationNumber(),
+                    a.getDriver().getId(), a.getDriver().getName(), a.getAssignedAt(), a.getUnassignedAt(),
+                    a.getAssignedBy());
         }
     }
 
     public record VehicleResponse(long id, String registrationNumber, String name, VehicleType vehicleType,
             String make, String model, Integer manufactureYear, FuelType fuelType, BigDecimal capacityTonnes,
             BigDecimal odometerKm, Long traccarDeviceId, DriverRef driver, VehicleStatus status, String notes,
-            GpsDeviceRef gpsDevice) {
+            GpsDeviceRef gpsDevice, VehicleDetails details, boolean archived, java.time.OffsetDateTime archivedAt) {
     }
 
     /** The FleetPro GPS device fitted to a vehicle. */
@@ -103,11 +151,19 @@ public class VehicleService {
     @Transactional(readOnly = true)
     public PageResponse<VehicleResponse> list(String q, VehicleStatus status, VehicleType type, Boolean hasGps,
             Integer page, Integer size, String sort) {
+        return list(q, status, type, hasGps, false, page, size, sort);
+    }
+
+    /** {@code archived}: false (default) lists current vehicles, true only archived ones. */
+    @Transactional(readOnly = true)
+    public PageResponse<VehicleResponse> list(String q, VehicleStatus status, VehicleType type, Boolean hasGps,
+            boolean archived, Integer page, Integer size, String sort) {
         Specification<Vehicle> gps = hasGps == null ? null
                 : (root, cq, cb) -> hasGps ? cb.isNotNull(root.get("traccarDeviceId"))
                         : cb.isNull(root.get("traccarDeviceId"));
         var spec = Specs.<Vehicle>all(Specs.search(q, "registrationNumber", "name", "make", "model"),
-                Specs.equal("status", status), Specs.equal("vehicleType", type), gps);
+                Specs.equal("status", status), Specs.equal("vehicleType", type), gps,
+                Specs.equal("archived", archived));
         var result = vehicles.findAll(spec, PageResponse.request(page, size,
                 Sorting.parse(sort, SORTS, Sort.by("registrationNumber"))));
         Map<Long, GpsDevice> byVehicle = devicesByVehicle();
@@ -118,6 +174,7 @@ public class VehicleService {
     public List<VehicleOption> options() {
         Map<Long, GpsDevice> byVehicle = devicesByVehicle();
         return vehicles.findAll(Sort.by("registrationNumber")).stream()
+                .filter(v -> !v.isArchived())
                 .map(v -> {
                     GpsDevice d = byVehicle.get(v.getId());
                     return new VehicleOption(v.getId(), v.getRegistrationNumber(), v.getName(), v.getTraccarDeviceId(),
@@ -137,9 +194,13 @@ public class VehicleService {
     }
 
     public VehicleResponse create(VehicleRequest request, String actor) {
+        subscriptions.checkCanAdd(com.fleetpro.organization.SubscriptionService.Resource.VEHICLES, 1);
         Vehicle vehicle = new Vehicle();
         apply(vehicle, request);
+        Driver driver = vehicle.getDriver();
+        vehicle.setDriver(null);
         vehicle = vehicles.saveAndFlush(vehicle);
+        assignDriver(vehicle, driver, actor);
         applyDevice(vehicle, request, actor);
         return toResponse(vehicle);
     }
@@ -150,8 +211,16 @@ public class VehicleService {
 
     public VehicleResponse update(long id, VehicleRequest request, String actor) {
         Vehicle vehicle = require(id);
+        if (vehicle.isArchived()) {
+            throw new ConflictException("Vehicle " + vehicle.getRegistrationNumber() + " is archived. Restore it "
+                    + "before editing.");
+        }
         Long previousDevice = vehicle.getTraccarDeviceId();
+        Driver previousDriver = vehicle.getDriver();
         apply(vehicle, request);
+        Driver newDriver = vehicle.getDriver();
+        vehicle.setDriver(previousDriver);
+        assignDriver(vehicle, newDriver, actor);
         vehicle.setTraccarDeviceId(previousDevice); // device links change only through applyDevice
         vehicles.flush();
         applyDevice(vehicle, request, actor);
@@ -207,7 +276,6 @@ public class VehicleService {
             return existing;
         }
         GpsDevice d = new GpsDevice();
-        d.setOrganizationId(organization.currentOrganizationId());
         d.setName(vehicle.getRegistrationNumber());
         d.setTraccarDeviceId(traccarDeviceId);
         d.setRegistrationStatus(RegistrationStatus.REGISTERED);
@@ -226,7 +294,58 @@ public class VehicleService {
         return map;
     }
 
-    /** Refuses to delete a vehicle with history; such vehicles should be set to INACTIVE instead. */
+    /**
+     * Changes the vehicle's driver and keeps the assignment history: the open period is closed and a new one
+     * opened. No change if the driver is the same.
+     */
+    private void assignDriver(Vehicle vehicle, Driver driver, String actor) {
+        Driver current = vehicle.getDriver();
+        if (current == null ? driver == null : driver != null && current.getId().equals(driver.getId())) {
+            return;
+        }
+        java.time.OffsetDateTime now = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC);
+        assignments.findByVehicleIdAndUnassignedAtIsNull(vehicle.getId()).forEach(a -> a.setUnassignedAt(now));
+        vehicle.setDriver(driver);
+        if (driver != null) {
+            assignments.save(new com.fleetpro.fleet.driver.DriverAssignment(vehicle, driver, now, actor));
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<AssignmentView> assignments(long vehicleId) {
+        require(vehicleId);
+        return assignments.findByVehicleIdOrderByAssignedAtDesc(vehicleId).stream().map(AssignmentView::of).toList();
+    }
+
+    /**
+     * Archives a vehicle: hidden from lists and pickers, history kept for reports. The driver is unassigned and
+     * the GPS device unlinked (both recorded in their histories).
+     */
+    public VehicleResponse archive(long id, String actor) {
+        Vehicle vehicle = require(id);
+        if (vehicle.isArchived()) {
+            return toResponse(vehicle);
+        }
+        assignDriver(vehicle, null, actor);
+        gpsDevices.findByVehicleId(vehicle.getId()).filter(d -> !d.isArchived())
+                .ifPresent(d -> linker.unlink(d, actor, "Vehicle archived"));
+        vehicle.setArchived(true);
+        vehicle.setArchivedAt(java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC));
+        vehicle.setStatus(VehicleStatus.INACTIVE);
+        return toResponse(vehicle);
+    }
+
+    public VehicleResponse restore(long id) {
+        Vehicle vehicle = require(id);
+        if (vehicle.isArchived()) {
+            subscriptions.checkCanAdd(com.fleetpro.organization.SubscriptionService.Resource.VEHICLES, 1);
+        }
+        vehicle.setArchived(false);
+        vehicle.setArchivedAt(null);
+        return toResponse(vehicle);
+    }
+
+    /** Deletes a vehicle without history; one with history must be archived (its records stay in reports). */
     public void delete(long id) {
         Vehicle vehicle = require(id);
         List<String> usage = new ArrayList<>();
@@ -236,8 +355,9 @@ public class VehicleService {
         count("MaintenanceRecord", "maintenance record(s)", id, usage);
         if (!usage.isEmpty()) {
             throw new ConflictException("Vehicle " + vehicle.getRegistrationNumber() + " has " + String.join(", ", usage)
-                    + ". Set its status to Inactive instead of deleting it.");
+                    + ". Archive it instead of deleting it; its history stays in reports.");
         }
+        assignments.deleteAll(assignments.findByVehicleId(id));
         vehicles.delete(vehicle);
     }
 
@@ -299,6 +419,20 @@ public class VehicleService {
         v.setDriver(driver);
         v.setStatus(r.status() == null ? VehicleStatus.ACTIVE : r.status());
         v.setNotes(Text.clean(r.notes()));
+        VehicleDetails d = r.details();
+        if (d != null) {
+            v.setOwnershipType(d.ownershipType());
+            v.setOwnerName(Text.clean(d.ownerName()));
+            v.setChassisNumber(Text.clean(d.chassisNumber()));
+            v.setEngineNumber(Text.clean(d.engineNumber()));
+            v.setRegistrationDate(d.registrationDate());
+            v.setRegistrationExpiry(d.registrationExpiry());
+            v.setInsuranceProvider(Text.clean(d.insuranceProvider()));
+            v.setInsurancePolicyNumber(Text.clean(d.insurancePolicyNumber()));
+            v.setInsuranceExpiry(d.insuranceExpiry());
+            v.setPurchaseDate(d.purchaseDate());
+            v.setPurchasePrice(d.purchasePrice());
+        }
     }
 
     private VehicleResponse toResponse(Vehicle v) {
@@ -311,6 +445,7 @@ public class VehicleService {
                 device.getRegistrationStatus().name());
         return new VehicleResponse(v.getId(), v.getRegistrationNumber(), v.getName(), v.getVehicleType(), v.getMake(),
                 v.getModel(), v.getManufactureYear(), v.getFuelType(), v.getCapacityTonnes(), v.getOdometerKm(),
-                v.getTraccarDeviceId(), DriverRef.of(v.getDriver()), v.getStatus(), v.getNotes(), ref);
+                v.getTraccarDeviceId(), DriverRef.of(v.getDriver()), v.getStatus(), v.getNotes(), ref,
+                VehicleDetails.of(v), v.isArchived(), v.getArchivedAt());
     }
 }

@@ -1,10 +1,10 @@
 import { barChart, lineChart, monthLabel } from '../charts.js';
-import { crudPage, emptyRefs, lookups } from '../crud.js';
+import { can, crudPage, emptyRefs, lookups } from '../crud.js';
 import {
-    $, change, deltaHtml, detailsDrawer, entityHtml, esc, fmtDate, fmtKm, fmtLitres, fmtMoney, fmtNumber, icon, kpiHtml, setKpi, todayIso,
+    $, change, deltaHtml, detailsDrawer, entityHtml, esc, fmtDate, fmtKm, fmtLitres, fmtMoney, fmtNumber, icon, kpiHtml, options, setKpi, todayIso,
     toast, vehicleLabel,
 } from '../ui.js';
-import { chartCard, chartSet, kpiRow, loadTrends, monthToDate, moneyCompact, pageHead } from './common.js';
+import { PAYMENT_METHODS, chartCard, chartSet, kpiRow, loadTrends, monthToDate, moneyCompact, pageHead } from './common.js';
 
 const mileageText = (v) => (v === null || v === undefined ? '—' : `${fmtNumber(v, 2)} km/L`);
 
@@ -30,6 +30,7 @@ export async function render(container, { meta }) {
       </div>`;
 
     const page = crudPage(container, {
+        canEdit: can('FINANCE_EDIT'),
         before,
         endpoint: '/api/fuel',
         singular: 'fuel record',
@@ -64,6 +65,9 @@ export async function render(container, { meta }) {
             { name: 'litres', label: 'Litres', type: 'number', required: true, min: 0.01, step: '0.01' },
             { name: 'totalCost', label: 'Total cost', type: 'number', required: true, min: 0, step: '0.01' },
             { name: 'station', label: 'Fuel station', maxlength: 150 },
+            { name: 'paymentMethod', label: 'Paid by', type: 'select', options: options(PAYMENT_METHODS) },
+            { name: 'reference', label: 'Bill / reference no.', maxlength: 100 },
+            { name: 'tripId', label: 'Trip', type: 'number', min: 1, step: 1, hint: 'Optional trip number (#). The bill then counts towards that trip’s profit.' },
             { name: 'fullTank', label: 'Filled to full tank', type: 'checkbox' },
             { name: 'notes', label: 'Notes', type: 'textarea', maxlength: 1000 },
         ],

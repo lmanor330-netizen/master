@@ -1,6 +1,7 @@
-// Connect GPS device wizard: 1 type, 2 details, 3 registration on the GPS server, 4 configuration,
-// 5 live verification. Registration is idempotent (request key), so retries never create duplicates.
+// Connect GPS device wizard in three steps: 1 choose device, 2 connect and assign (details, registration on the
+// GPS server, setup instructions), 3 verify. Registration is idempotent (request key), so retries never create duplicates.
 // Supports #/gps-connect?vehicle=<id> (pre-select a vehicle) and ?type=TRACKER|ANDROID|IPHONE.
+import { can } from '../crud.js';
 import { api } from '../api.js';
 import { GPS } from '../config.js';
 import {
@@ -11,15 +12,17 @@ import {
     guideHtml, identifierProblem, issuesHtml, loadCatalog, pollConnection, positionHtml, stagesHtml, wireCopy,
 } from './gps-common.js';
 
-const STEPS = ['Device type', 'Details', 'Register', 'Configure', 'Verify'];
+const STEPS = ['Choose device', 'Connect & assign', 'Verify'];
+/** Internal screens (type, details, register, configure, verify) → visible step. */
+const VISIBLE_STEP = [1, 2, 2, 2, 3];
 const VEHICLE_TYPES = ['TRUCK', 'TRAILER', 'TANKER', 'VAN', 'PICKUP', 'CAR', 'BUS', 'OTHER'];
 const FUEL_TYPES = ['DIESEL', 'PETROL', 'CNG', 'LPG', 'ELECTRIC', 'OTHER'];
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export async function render(container, { meta, params }) {
-    if (!state.user.canEdit) {
-        container.innerHTML = `${pageHead(meta)}${alertHtml('info', 'Only managers and administrators can connect GPS devices. <a class="link" href="#/gps-devices">Back to GPS devices</a>')}`;
+    if (!can('GPS_MANAGE')) {
+        container.innerHTML = `${pageHead(meta)}${alertHtml('info', 'Your role cannot connect GPS devices. <a class="link" href="#/gps-devices">Back to GPS devices</a>')}`;
         return null;
     }
     const [catalog, vehicles] = await Promise.all([loadCatalog({ fresh: true }), api('/api/vehicles/options')]);
@@ -56,10 +59,11 @@ export async function render(container, { meta, params }) {
     }
 
     function renderSteps() {
+        const visible = VISIBLE_STEP[wiz.step - 1];
         $('[data-steps]', container).innerHTML = STEPS.map((s, i) => {
             const n = i + 1;
-            const cls = n < wiz.step ? 'done' : n === wiz.step ? 'current' : '';
-            return `<li class="${cls}"${n === wiz.step ? ' aria-current="step"' : ''}><span class="step-num">${n < wiz.step ? icon('check', { size: 14 }) : n}</span><span class="step-label">${esc(s)}</span></li>`;
+            const cls = n < visible ? 'done' : n === visible ? 'current' : '';
+            return `<li class="${cls}"${n === visible ? ' aria-current="step"' : ''}><span class="step-num">${n < visible ? icon('check', { size: 14 }) : n}</span><span class="step-label">${esc(s)}</span></li>`;
         }).join('');
     }
 
@@ -121,17 +125,20 @@ export async function render(container, { meta, params }) {
                   ${catalog.manufacturers.map((m) => `<option${m.name === v.manufacturer ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
               <label><span class="label">Model</span><input name="model" maxlength="60" list="gps-models" value="${esc(v.model || '')}">
                 <datalist id="gps-models">${(manufacturer?.models || []).map((m) => `<option value="${esc(m)}">`).join('')}</datalist></label>
+              <p class="full hint" data-auto-protocol>${manufacturer ? `Protocol and port are chosen automatically for ${esc(manufacturer.name)}.` : 'Choose the manufacturer and FleetPro picks the protocol and port for you.'}</p>
+              <details class="full advanced"${v.protocol && v.protocol !== manufacturer?.protocol || v.simNumber || v.installationDate ? ' open' : ''}><summary>More options (optional)</summary><div class="form-grid">
               <label class="full"><span class="label">Protocol (port on the GPS server)</span><select name="protocol">
                   <option value="">— Choose from the tracker's manual —</option>
                   ${catalog.protocols.map((p) => `<option value="${esc(p.protocol)}"${p.protocol === (v.protocol || manufacturer?.protocol) ? ' selected' : ''}>${esc(p.protocol)} · port ${p.port}</option>`).join('')}</select>
                 <span class="hint" data-protocol-hint>${manufacturer ? `${esc(manufacturer.name)} trackers use the ${esc(manufacturer.protocol)} protocol on the GPS server.` : 'Pick the manufacturer to fill this in, or check the tracker manual.'}</span></label>
               <label><span class="label">SIM mobile number</span><input name="simNumber" type="tel" maxlength="30" value="${esc(v.simNumber || '')}"><span class="hint">Optional. The SIM card inside the tracker.</span></label>
-              <label><span class="label">Installation date</span><input name="installationDate" type="date" value="${esc(v.installationDate || '')}"></label>`
+              <label><span class="label">Installation date</span><input name="installationDate" type="date" value="${esc(v.installationDate || '')}"></label>
+              </div></details>`
             : `<label><span class="label">Phone model</span><input name="model" maxlength="60" value="${esc(v.model || '')}" placeholder="Optional"></label>`}
               <div class="form-section">Vehicle</div>
               <fieldset class="full radio-row" aria-label="Vehicle">
                 <label class="check"><input type="radio" name="vehicleMode" value="existing"${v.vehicleMode === 'existing' ? ' checked' : ''}> Existing vehicle</label>
-                <label class="check"><input type="radio" name="vehicleMode" value="new"${v.vehicleMode === 'new' ? ' checked' : ''}> Add a new vehicle</label>
+                ${can('FLEET_EDIT') ? `<label class="check"><input type="radio" name="vehicleMode" value="new"${v.vehicleMode === 'new' ? ' checked' : ''}> Add a new vehicle</label>` : ''}
                 <label class="check"><input type="radio" name="vehicleMode" value="none"${v.vehicleMode === 'none' ? ' checked' : ''}> Link later</label>
               </fieldset>
               <div class="full form-grid nested" data-mode="existing">
@@ -147,7 +154,8 @@ export async function render(container, { meta, params }) {
                 <label><span class="label">Type</span><select name="vehicleType">${VEHICLE_TYPES.map((t) => `<option value="${t}"${t === v.vehicleType ? ' selected' : ''}>${esc(label(t))}</option>`).join('')}</select></label>
                 <label><span class="label">Fuel</span><select name="fuelType">${FUEL_TYPES.map((t) => `<option value="${t}"${t === v.fuelType ? ' selected' : ''}>${esc(label(t))}</option>`).join('')}</select></label>
               </div>
-              <label class="full"><span class="label">Description</span><textarea name="description" maxlength="1000" placeholder="Optional, e.g. where it is installed">${esc(v.description || '')}</textarea></label>
+              <details class="full advanced"${v.description ? ' open' : ''}><summary>Add a note (optional)</summary>
+                <label class="full"><span class="label">Description</span><textarea name="description" maxlength="1000" placeholder="e.g. where it is installed">${esc(v.description || '')}</textarea></label></details>
             </div>
             <div data-error></div>
             <div class="wizard-actions">
@@ -169,6 +177,8 @@ export async function render(container, { meta, params }) {
                 if (m) form.protocol.value = m.protocol;
                 $('[data-protocol-hint]', form).textContent = m ? `${m.name} trackers use the ${m.protocol} protocol on the GPS server.`
                     : 'Check the tracker manual for the Traccar protocol.';
+                $('[data-auto-protocol]', form).textContent = m ? `Protocol and port are chosen automatically for ${m.name}.`
+                    : 'Choose the manufacturer and FleetPro picks the protocol and port for you, or set it under More options.';
             }
             syncMode();
         });
@@ -293,9 +303,10 @@ export async function render(container, { meta, params }) {
         if (destroyed) return;
         const g = wiz.detail.guide;
         const phone = wiz.type !== 'TRACKER';
-        body.innerHTML = `<h2 class="wizard-title">${phone ? 'Set up Traccar Client on the phone' : 'Configure the tracker'}</h2>
+        body.innerHTML = `${alertHtml('success', `<strong>${esc(wiz.values.name)} is registered.</strong> Now point it at the GPS server.`)}
+          <h2 class="wizard-title">${phone ? 'Set up Traccar Client on the phone' : 'Configure the tracker'}</h2>
           <p class="muted">${phone ? 'Enter these values in the Traccar Client app exactly as shown. Use the copy buttons to avoid typing mistakes.'
-            : 'The tracker must send its data to the GPS server below. Enter these values with the manufacturer\'s configuration tool or SMS commands from its manual.'}</p>
+            : 'The tracker must send its data to the GPS server host and port below. Set them with the configuration method in the tracker manual (FleetPro does not guess SMS commands). The tracker also needs a SIM with mobile data and the correct APN, and permanent power.'}</p>
           ${guideHtml(g)}
           <div class="wizard-actions">
             <a class="btn" href="#/gps-device?id=${wiz.device.id}">Finish later</a><span class="grow"></span>
@@ -312,9 +323,11 @@ export async function render(container, { meta, params }) {
           <div data-check>${loadingHtml('Checking the connection…')}</div>
           <div class="wizard-actions" data-verify-actions>
             <button type="button" class="btn" data-back>${icon('chevron-left')}Setup instructions</button><span class="grow"></span>
+            <button type="button" class="btn" data-retry-check>${icon('refresh-cw')}Retry connection</button>
             <a class="btn" href="#/gps-device?id=${wiz.device.id}">Finish later</a>
           </div>`;
         $('[data-back]', body).addEventListener('click', () => go(4));
+        $('[data-retry-check]', body).addEventListener('click', () => go(5));
         const box = $('[data-check]', body);
         stopPolling = pollConnection(wiz.device.id, (check) => {
             const success = check.connected && check.latestPosition && !check.positionStale;
@@ -323,9 +336,12 @@ export async function render(container, { meta, params }) {
             if (success) {
                 if (stopPolling) stopPolling();
                 stopPolling = null;
-                $('[data-verify-actions]', body).innerHTML = `<a class="btn" href="#/gps-devices">Connect another device</a><span class="grow"></span>
+                $('[data-verify-actions]', body).innerHTML = `<button type="button" class="btn" data-another>${icon('plus')}Connect another device</button><span class="grow"></span>
                   <a class="btn" href="#/live">${icon('map')}Open Live Tracking</a>
                   <a class="btn btn-primary" href="#/gps-device?id=${wiz.device.id}">${icon('check')}Finish</a>`;
+                $('[data-another]', body).addEventListener('click', () => {
+                    window.location.hash = `#/gps-connect?type=${wiz.type}&n=${Date.now()}`;
+                });
                 toast('GPS device connected', 'success');
             }
         }, (err) => {

@@ -3,7 +3,8 @@
 import { api } from './api.js';
 import { APP, NAVIGATION, SUB_PAGES } from './config.js';
 import { effectiveTheme, onThemeChange, setAccent, setTheme } from './theme.js';
-import { $, $$, avatarHtml, dropdown, esc, fmtAgo, icon, label, state } from './ui.js';
+import { $, $$, avatarHtml, dropdown, esc, fmtAgo, icon, label, state, toast } from './ui.js';
+import { initSearch } from './search.js';
 
 const SIDEBAR_KEY = 'fleetpro.sidebar';
 
@@ -44,6 +45,9 @@ export function initShell({ onLogout }) {
     logoutHandler = onLogout;
     renderUser();
     applyBranding();
+    initSearch();
+    renderOrgSwitch();
+    refreshBanner();
     startStatusPolling();
     if (!wired) {
         wireOnce();
@@ -55,7 +59,10 @@ function renderUser() {
     $('#app-view').classList.toggle('is-collapsed', document.documentElement.classList.contains('nav-collapsed'));
     $('#sidebar-brand').innerHTML = brandHtml();
     $('#sidebar-collapse').innerHTML = icon('chevrons-left');
-    $('#nav').innerHTML = NAVIGATION.map((group) => `<div class="nav-group">
+    // Pages the user may not open are left out; the server enforces the same permissions.
+    const allowed = (item) => !item.perm || (state.user.permissions || []).includes(item.perm);
+    $('#nav').innerHTML = NAVIGATION.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length)
+        .map((group) => `<div class="nav-group">
         <div class="nav-group-label"><span>${esc(group.label)}</span></div>
         ${group.items.map((item) => `<a class="nav-link" href="#/${item.route}" data-route="${item.route}" data-tooltip="${esc(item.label)}">
             ${icon(item.icon)}<span class="label">${esc(item.label)}</span>${item.route === 'maintenance' ? '<span class="nav-badge" data-maint-badge hidden></span>' : ''}</a>`).join('')}
@@ -72,6 +79,7 @@ function renderUser() {
         <a class="menu-item" href="#/settings?tab=account">${icon('user')}My account</a>
         <a class="menu-item" href="#/settings?tab=appearance">${icon('palette')}Appearance</a>
         ${user.admin ? `<a class="menu-item" href="#/settings">${icon('settings')}Settings</a>` : ''}
+        ${user.organizationName ? `<div class="menu-sep"></div><div class="menu-note">${icon('building-2')}<span>${esc(user.organizationName)}</span></div>` : ''}
         <div class="menu-sep"></div>
         <button type="button" class="menu-item danger" data-logout>${icon('log-out')}Sign out</button>`;
     $('#profile-menu').innerHTML = menuItems;
@@ -128,6 +136,62 @@ function wireOnce() {
     paintTheme();
 
     dropdown($('#notif-btn'), $('#notif-menu'));
+}
+
+// ---- Organization switcher (platform administrators) and subscription notice --------------------
+
+function renderOrgSwitch() {
+    const user = state.user;
+    const box = $('#org-switch');
+    const orgs = user.organizations || [];
+    box.hidden = !user.superAdmin || orgs.length < 2;
+    if (box.hidden) return;
+    const away = user.organizationId !== user.homeOrganizationId;
+    $('#org-btn').className = `org-btn${away ? ' is-away' : ''}`;
+    $('#org-btn').innerHTML = `${icon('building-2')}<span class="label">${esc(user.organizationName || 'Organization')}</span>${icon('chevron-down')}`;
+    $('#org-btn').setAttribute('aria-label', `Organization: ${user.organizationName}. Switch organization`);
+    $('#org-btn').setAttribute('data-tooltip', away ? 'You are working inside a customer organization' : 'Switch organization');
+    $('#org-menu').innerHTML = `<div class="menu-label">Work in organization</div>
+        ${orgs.map((o) => `<button type="button" class="menu-item${o.id === user.organizationId ? ' is-current' : ''}" data-org="${o.id}" ${o.id === user.organizationId ? 'aria-current="true"' : ''}>
+          ${icon(o.id === user.organizationId ? 'check' : 'building-2')}<span>${esc(o.name)}</span>${o.status !== 'ACTIVE' ? `<span class="badge error">${esc(label(o.status))}</span>` : ''}</button>`).join('')}
+        <div class="menu-sep"></div>
+        <a class="menu-item" href="#/settings?tab=organizations">${icon('settings')}Manage organizations</a>`;
+    if (!box.dataset.wired) {
+        box.dataset.wired = '1';
+        dropdown($('#org-btn'), $('#org-menu'));
+        $('#org-menu').addEventListener('click', async (e) => {
+            const b = e.target.closest('[data-org]');
+            if (!b || Number(b.dataset.org) === state.user.organizationId) return;
+            try {
+                await api('/api/account/organization', { method: 'POST', body: { organizationId: Number(b.dataset.org) } });
+                // Reload so every page, cache and timer starts clean inside the chosen organization.
+                window.location.hash = `#/${APP.defaultRoute}`;
+                window.location.reload();
+            } catch (err) {
+                toast(err.message, 'error');
+            }
+        });
+    }
+}
+
+/** A notice above every page: working inside another organization, or a subscription that needs attention. */
+export async function refreshBanner() {
+    const banner = $('#app-banner');
+    const user = state.user;
+    const parts = [];
+    if (user.superAdmin && user.organizationId !== user.homeOrganizationId) {
+        parts.push(`${icon('building-2')}<span>You are working inside <strong>${esc(user.organizationName)}</strong> as platform administrator. Changes are recorded in its audit log.</span>`);
+    }
+    if (user.admin) {
+        try {
+            const sub = await api('/api/organization/subscription');
+            if (sub.warning) parts.push(`${icon('triangle-alert')}<span>${esc(sub.warning)}</span>`);
+        } catch {
+            // no notice
+        }
+    }
+    banner.innerHTML = parts.map((p) => `<div class="app-banner-row">${p}</div>`).join('');
+    banner.hidden = !parts.length;
 }
 
 /** Company name and accent colour chosen in Settings → Appearance. */
@@ -194,32 +258,50 @@ async function pollGps() {
 
 // ---- Notifications ---------------------------------------------------------------------------
 
+const NOTIF_ICON = {
+    OVERSPEED: 'gauge', GEOFENCE_ENTER: 'hexagon', GEOFENCE_EXIT: 'hexagon', OFFLINE: 'wifi-off', UNEXPECTED_MOVEMENT: 'siren',
+    IDLING: 'hourglass', LONG_STOP: 'octagon-alert', IGNITION_ON: 'key', IGNITION_OFF: 'key', LOW_BATTERY: 'battery-low', LOW_FUEL: 'fuel',
+    MAINTENANCE_DUE: 'wrench', DOCUMENT_EXPIRY: 'file-badge', LICENCE_EXPIRY: 'id-card',
+};
+
+/** Notification bell: unread alerts of the last 30 days (from /api/notifications), and the sidebar maintenance badge. */
 export async function refreshAlerts() {
     if (!state.user) return;
-    let alerts;
+    let n;
     try {
-        alerts = await api('/api/analytics/alerts');
+        n = await api('/api/notifications');
     } catch {
         return; // keep the previous list
     }
-    const critical = alerts.filter((a) => a.severity === 'CRITICAL').length;
     const count = $('[data-notif-count]');
-    count.textContent = alerts.length > 99 ? '99+' : String(alerts.length);
-    count.hidden = !alerts.length;
-    $('#notif-btn').setAttribute('aria-label', alerts.length ? `Notifications: ${alerts.length} alerts` : 'Notifications');
-    const maint = alerts.filter((a) => a.type === 'MAINTENANCE' && a.severity === 'CRITICAL').length;
+    count.textContent = n.unread > 99 ? '99+' : String(n.unread);
+    count.hidden = !n.unread;
+    count.classList.toggle('critical', n.unreadCritical > 0);
+    $('#notif-btn').setAttribute('aria-label', n.unread ? `Notifications: ${n.unread} unread alerts` : 'Notifications');
+    const maint = n.items.filter((a) => a.type === 'MAINTENANCE_DUE' && a.severity === 'CRITICAL' && a.open).length;
     const badgeEl = $('[data-maint-badge]');
     if (badgeEl) {
         badgeEl.textContent = String(maint);
         badgeEl.hidden = !maint;
         badgeEl.setAttribute('title', `${maint} overdue service${maint === 1 ? '' : 's'}`);
     }
+    const tone = (a) => (a.severity === 'CRITICAL' ? 'critical' : a.severity === 'WARNING' ? 'warning' : 'info');
     $('#notif-menu').innerHTML = `<div class="notif-head"><strong>Notifications</strong>
-        <span class="muted">${alerts.length ? `${alerts.length} alert${alerts.length === 1 ? '' : 's'}${critical ? ` · ${critical} critical` : ''}` : ''}</span></div>
-      ${alerts.length ? `<ul class="feed">${alerts.slice(0, 30).map((a) => `<li><a class="feed-link" href="${esc(a.link)}">
-          <span class="feed-icon ${a.severity === 'CRITICAL' ? 'critical' : 'warning'}">${icon(a.type === 'LICENCE' ? 'id-card' : 'wrench')}</span>
-          <span class="feed-main"><span class="feed-title">${esc(a.title)}</span><span class="feed-sub">${esc(a.detail)}</span></span></a></li>`).join('')}</ul>`
-        : `<div class="state compact"><span class="state-icon">${icon('circle-check')}</span><p>You're all caught up. No overdue services or expiring licences.</p></div>`}`;
+        <span class="notif-actions">${n.unread ? `<span class="muted small">${n.unread} unread${n.unreadCritical ? ` · ${n.unreadCritical} critical` : ''}</span>
+          <button class="btn btn-sm btn-ghost" type="button" data-notif-read-all>Mark all read</button>` : ''}</span></div>
+      ${n.items.length ? `<ul class="feed">${n.items.map((a) => `<li class="${a.read ? '' : 'is-unread'}"><a class="feed-link" href="${esc(a.link || '#/alerts')}" data-notif="${a.id}">
+          <span class="feed-icon ${tone(a)}">${icon(NOTIF_ICON[a.type] || 'bell')}</span>
+          <span class="feed-main"><span class="feed-title">${esc(a.title)}</span><span class="feed-sub">${esc(a.message || a.typeLabel)} · ${esc(fmtAgo(a.occurredAt))}</span></span>
+          ${a.read ? '' : '<span class="unread-dot" aria-label="Unread"></span>'}</a></li>`).join('')}</ul>`
+        : `<div class="state compact"><span class="state-icon">${icon('circle-check')}</span><p>You're all caught up. No alerts in the last 30 days.</p></div>`}
+      <div class="notif-foot"><a href="#/alerts">View all alerts</a>${(state.user.permissions || []).includes('GPS_MANAGE') ? '<a href="#/alerts?tab=rules">Alert rules</a>' : ''}</div>`;
+    $$('[data-notif]', $('#notif-menu')).forEach((link) => link.addEventListener('click', () => {
+        api('/api/notifications/read', { method: 'POST', body: { ids: [Number(link.dataset.notif)] } }).then(refreshAlerts).catch(() => {});
+    }));
+    $('[data-notif-read-all]', $('#notif-menu'))?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        api('/api/notifications/read-all', { method: 'POST' }).then(refreshAlerts).catch(() => {});
+    });
 }
 
 function startStatusPolling() {

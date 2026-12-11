@@ -41,13 +41,24 @@ public record LiveSnapshot(Source source, String message, OffsetDateTime fetched
      * device (online, offline, unknown) and {@code lastUpdate} when it last communicated; {@code lastFix} is the
      * time of the position shown and {@code positionStale} says it is older than the configured limit. An
      * offline vehicle keeps its last known position. Sensor fields ({@code ignition}, {@code batteryLevel},
-     * {@code batteryVoltage}, {@code accuracy}) are null unless the device actually reported them.
+     * {@code batteryVoltage}, {@code accuracy}, {@code fuelLevel} from a fuel sensor) are null unless the device actually reported them.
      */
     public record LiveVehicle(Long vehicleId, Long deviceId, String registrationNumber, String name, String driverName,
             LiveStatus status, Double speedKmh, Double latitude, Double longitude, Double course, String address,
             OffsetDateTime lastUpdate, boolean demo, Long gpsDeviceId, String deviceName, String connection,
             OffsetDateTime lastFix, boolean positionStale, Double accuracy, Boolean ignition, Double batteryLevel,
-            Double batteryVoltage) {
+            Double batteryVoltage, Double fuelLevel) {
+
+        /** Without a fuel sensor reading. */
+        public LiveVehicle(Long vehicleId, Long deviceId, String registrationNumber, String name, String driverName,
+                LiveStatus status, Double speedKmh, Double latitude, Double longitude, Double course, String address,
+                OffsetDateTime lastUpdate, boolean demo, Long gpsDeviceId, String deviceName, String connection,
+                OffsetDateTime lastFix, boolean positionStale, Double accuracy, Boolean ignition, Double batteryLevel,
+                Double batteryVoltage) {
+            this(vehicleId, deviceId, registrationNumber, name, driverName, status, speedKmh, latitude, longitude,
+                    course, address, lastUpdate, demo, gpsDeviceId, deviceName, connection, lastFix, positionStale,
+                    accuracy, ignition, batteryLevel, batteryVoltage, null);
+        }
 
         /** A vehicle without device details (demo data, GPS unavailable, no device). */
         public LiveVehicle(Long vehicleId, Long deviceId, String registrationNumber, String name, String driverName,

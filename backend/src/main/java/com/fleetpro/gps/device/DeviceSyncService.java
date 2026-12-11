@@ -17,6 +17,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fleetpro.config.GpsProperties;
+import com.fleetpro.organization.OrganizationRepository;
+import com.fleetpro.tenant.TenantContext;
 import com.fleetpro.gps.TraccarSnapshotCache;
 import com.fleetpro.gps.TraccarSnapshotCache.Snapshot;
 import com.fleetpro.traccar.TraccarException;
@@ -44,12 +46,16 @@ public class DeviceSyncService {
     private final OrganizationContext organization;
     private final GpsProperties gps;
     private final TransactionTemplate tx;
-    private final AtomicBoolean running = new AtomicBoolean();
-    private volatile String lastBackgroundProblem;
+    private final OrganizationRepository organizations;
+    /** One synchronization at a time per organization. */
+    private final Map<Long, AtomicBoolean> running = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Last background failure per organization, so the same failure is logged once and not every cycle. */
+    private final Map<Long, String> lastBackgroundProblem = new java.util.concurrent.ConcurrentHashMap<>();
 
     public DeviceSyncService(GpsDeviceRepository devices, GpsDeviceEventRepository events, DeviceLinker linker,
             TraccarSnapshotCache cache, OrganizationContext organization, GpsProperties gps,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions, OrganizationRepository organizations) {
+        this.organizations = organizations;
         this.devices = devices;
         this.events = events;
         this.linker = linker;
@@ -63,16 +69,35 @@ public class DeviceSyncService {
     @Scheduled(initialDelayString = "${fleetpro.gps.sync-initial-delay:PT45S}",
             fixedDelayString = "${fleetpro.gps.sync-interval:PT2M}")
     public void scheduled() {
-        if (!gps.autoSync() || !cache.isConfigured()) {
+        if (!gps.autoSync()) {
             return;
         }
-        SyncResult result = sync("system", false);
-        // Log and record only changes of state, not the same failure every two minutes.
-        String problem = result.success() ? null : result.message();
-        if (problem != null && !problem.equals(lastBackgroundProblem)) {
-            log.warn("Background GPS device synchronization failed: {}", problem);
+        // Each active organization is synchronized with its own GPS server, inside its own tenant context.
+        for (var o : organizations.findByStatusOrderByIdAsc(com.fleetpro.organization.Organization.ACTIVE)) {
+            long org = o.getId();
+            try {
+                TenantContext.runAs(org, () -> {
+                    if (!cache.isConfigured()) {
+                        return;
+                    }
+                    SyncResult result = sync("system", false);
+                    // Log and record only changes of state, not the same failure every two minutes.
+                    String problem = result.success() ? null : result.message();
+                    if (problem != null && !problem.equals(lastBackgroundProblem.get(org))) {
+                        log.warn("Background GPS device synchronization failed for organization {}: {}", org,
+                                problem);
+                    }
+                    if (problem == null) {
+                        lastBackgroundProblem.remove(org);
+                    } else {
+                        lastBackgroundProblem.put(org, problem);
+                    }
+                });
+            } catch (RuntimeException e) {
+                log.warn("Background GPS device synchronization error for organization {}: {}", org,
+                        e.getClass().getSimpleName());
+            }
         }
-        lastBackgroundProblem = problem;
     }
 
     /** Synchronizes now. {@code manual} forces a fresh fetch and always records the result. */
@@ -82,7 +107,8 @@ public class DeviceSyncService {
             return record(new SyncResult(false, "The GPS server is not configured. An administrator can connect it "
                     + "in Settings → Traccar GPS.", 0, 0, 0, 0, 0, now), actor, manual);
         }
-        if (!running.compareAndSet(false, true)) {
+        AtomicBoolean flag = running.computeIfAbsent(org(), k -> new AtomicBoolean());
+        if (!flag.compareAndSet(false, true)) {
             return new SyncResult(false, "A synchronization is already running. Try again in a moment.", 0, 0, 0, 0,
                     0, now);
         }
@@ -98,13 +124,13 @@ public class DeviceSyncService {
                     }
                 }));
                 return record(new SyncResult(false, message, 0, 0, 0, 0, 0, now), actor,
-                        manual || !message.equals(lastBackgroundProblem));
+                        manual || !message.equals(lastBackgroundProblem.get(org())));
             }
             SyncResult result = tx.execute(s -> apply(snapshot, actor, now));
             return record(result, actor, manual || result.discovered() > 0 || result.missing() > 0
                     || result.recovered() > 0);
         } finally {
-            running.set(false);
+            flag.set(false);
         }
     }
 
@@ -207,7 +233,6 @@ public class DeviceSyncService {
                 continue; // an archived FleetPro device with the same identifier; not offered again
             }
             GpsDevice d = new GpsDevice();
-            d.setOrganizationId(org());
             d.setName(r.name() == null || r.name().isBlank() ? "Device " + r.id() : truncate(r.name(), 100));
             d.setUniqueId(r.uniqueId() == null ? null : truncate(r.uniqueId(), 64));
             d.setModel(r.model() == null ? null : truncate(r.model(), 60));

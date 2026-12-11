@@ -37,7 +37,11 @@ public class FuelService {
     private final VehicleService vehicles;
     private final DriverRepository drivers;
 
-    public FuelService(FuelEntryRepository entries, VehicleService vehicles, DriverRepository drivers) {
+    private final com.fleetpro.fleet.trip.TripLinks trips;
+
+    public FuelService(FuelEntryRepository entries, VehicleService vehicles, DriverRepository drivers,
+            com.fleetpro.fleet.trip.TripLinks trips) {
+        this.trips = trips;
         this.entries = entries;
         this.vehicles = vehicles;
         this.drivers = drivers;
@@ -52,7 +56,18 @@ public class FuelService {
             @NotNull @DecimalMin("0") BigDecimal odometerKm,
             Boolean fullTank,
             @Size(max = 150) String station,
-            @Size(max = 1000) String notes) {
+            @Size(max = 1000) String notes,
+            com.fleetpro.fleet.vehicle.FuelType fuelType,
+            @DecimalMin("0") BigDecimal pricePerLitre,
+            com.fleetpro.fleet.expense.PaymentMethod paymentMethod,
+            @Size(max = 100) String reference,
+            Long tripId) {
+
+        public FuelRequest(Long vehicleId, Long driverId, LocalDate fuelDate, BigDecimal litres, BigDecimal totalCost,
+                BigDecimal odometerKm, Boolean fullTank, String station, String notes) {
+            this(vehicleId, driverId, fuelDate, litres, totalCost, odometerKm, fullTank, station, notes, null, null,
+                    null, null, null);
+        }
     }
 
     /**
@@ -61,14 +76,23 @@ public class FuelService {
      */
     public record FuelResponse(long id, VehicleRef vehicle, DriverRef driver, LocalDate fuelDate, BigDecimal litres,
             BigDecimal totalCost, BigDecimal pricePerLitre, BigDecimal odometerKm, boolean fullTank, String station,
-            String notes, BigDecimal distanceKm, BigDecimal mileageKmPerLitre) {
+            String notes, BigDecimal distanceKm, BigDecimal mileageKmPerLitre,
+            com.fleetpro.fleet.vehicle.FuelType fuelType, com.fleetpro.fleet.expense.PaymentMethod paymentMethod,
+            String reference, Long tripId, BigDecimal costPerKm) {
     }
 
     @Transactional(readOnly = true)
     public PageResponse<FuelResponse> list(String q, Long vehicleId, LocalDate from, LocalDate to, Integer page,
             Integer size, String sort) {
-        var spec = Specs.<FuelEntry>all(Specs.search(q, "station", "notes", "vehicle.registrationNumber"),
-                Specs.equal("vehicle.id", vehicleId), Specs.between("fuelDate", from, to));
+        return list(q, vehicleId, null, null, from, to, page, size, sort);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<FuelResponse> list(String q, Long vehicleId, Long driverId, Long tripId, LocalDate from,
+            LocalDate to, Integer page, Integer size, String sort) {
+        var spec = Specs.<FuelEntry>all(Specs.search(q, "station", "notes", "reference", "vehicle.registrationNumber"),
+                Specs.equal("vehicle.id", vehicleId), Specs.equal("driver.id", driverId),
+                Specs.equal("trip.id", tripId), Specs.between("fuelDate", from, to));
         var order = Sorting.parse(sort, SORTS, Sort.by(Sort.Order.desc("fuelDate"), Sort.Order.desc("odometerKm")));
         return PageResponse.of(entries.findAll(spec, PageResponse.request(page, size, order)), this::toResponse);
     }
@@ -110,6 +134,12 @@ public class FuelService {
         e.setFullTank(r.fullTank() == null || r.fullTank());
         e.setStation(Text.clean(r.station()));
         e.setNotes(Text.clean(r.notes()));
+        e.setFuelType(r.fuelType() == null ? vehicle.getFuelType() : r.fuelType());
+        // Price per litre is always derived from what was paid, so the two can never disagree.
+        e.setPricePerLitre(r.litres().signum() > 0 ? r.totalCost().divide(r.litres(), 2, RoundingMode.HALF_UP) : null);
+        e.setPaymentMethod(r.paymentMethod());
+        e.setReference(Text.clean(r.reference()));
+        e.setTrip(trips.tripOfVehicle(r.tripId(), vehicle));
         vehicle.advanceOdometer(r.odometerKm());
     }
 
@@ -126,6 +156,9 @@ public class FuelService {
         }
         return new FuelResponse(e.getId(), VehicleRef.of(e.getVehicle()), DriverRef.of(e.getDriver()), e.getFuelDate(),
                 e.getLitres(), e.getTotalCost(), price, e.getOdometerKm(), e.isFullTank(), e.getStation(), e.getNotes(),
-                distance, mileage);
+                distance, mileage, e.getFuelType(), e.getPaymentMethod(), e.getReference(),
+                e.getTrip() == null ? null : e.getTrip().getId(),
+                distance == null || distance.signum() <= 0 ? null
+                        : e.getTotalCost().divide(distance, 2, RoundingMode.HALF_UP));
     }
 }

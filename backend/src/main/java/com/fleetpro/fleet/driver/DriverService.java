@@ -34,10 +34,12 @@ public class DriverService {
 
     private final DriverRepository drivers;
     private final VehicleRepository vehicles;
+    private final DriverAssignmentRepository assignments;
 
-    public DriverService(DriverRepository drivers, VehicleRepository vehicles) {
+    public DriverService(DriverRepository drivers, VehicleRepository vehicles, DriverAssignmentRepository assignments) {
         this.drivers = drivers;
         this.vehicles = vehicles;
+        this.assignments = assignments;
     }
 
     public record DriverRequest(
@@ -51,12 +53,25 @@ public class DriverService {
             DriverStatus status,
             @Size(max = 1000) String notes,
             /** Vehicle to assign this driver to; null leaves the driver unassigned. */
-            Long vehicleId) {
+            Long vehicleId,
+            @Size(max = 150) String emergencyContactName,
+            @Size(max = 30) @Pattern(regexp = "^[0-9+()\\- ]*$", message = "may contain digits, spaces and + ( ) - only") String emergencyContactPhone,
+            LocalDate dateOfBirth,
+            LocalDate joinedOn,
+            @jakarta.validation.constraints.DecimalMin("0") java.math.BigDecimal monthlySalary) {
+
+        public DriverRequest(String name, String phone, String email, String address, String licenceNumber,
+                String licenceClass, LocalDate licenceExpiry, DriverStatus status, String notes, Long vehicleId) {
+            this(name, phone, email, address, licenceNumber, licenceClass, licenceExpiry, status, notes, vehicleId,
+                    null, null, null, null, null);
+        }
     }
 
     public record DriverResponse(long id, String name, String phone, String email, String address,
             String licenceNumber, String licenceClass, LocalDate licenceExpiry, boolean licenceExpired,
-            boolean licenceExpiringSoon, DriverStatus status, String notes, VehicleRef vehicle) {
+            boolean licenceExpiringSoon, DriverStatus status, String notes, VehicleRef vehicle,
+            String emergencyContactName, String emergencyContactPhone, LocalDate dateOfBirth, LocalDate joinedOn,
+            java.math.BigDecimal monthlySalary, Long licenceDaysRemaining) {
     }
 
     public record DriverOption(long id, String name, DriverStatus status) {
@@ -97,7 +112,12 @@ public class DriverService {
 
     public void delete(long id) {
         Driver driver = require(id);
-        vehicles.findByDriverId(id).ifPresent(v -> v.setDriver(null));
+        vehicles.findByDriverId(id).ifPresent(v -> {
+            v.setDriver(null);
+            closeAssignments(v);
+        });
+        // The history goes with the driver record (trips keep their own copy of who drove).
+        assignments.deleteAll(assignments.findByDriverId(id));
         drivers.delete(driver); // trips and fuel entries keep their history with driver set to NULL
     }
 
@@ -121,6 +141,11 @@ public class DriverService {
         driver.setLicenceExpiry(r.licenceExpiry());
         driver.setStatus(r.status() == null ? DriverStatus.ACTIVE : r.status());
         driver.setNotes(Text.clean(r.notes()));
+        driver.setEmergencyContactName(Text.clean(r.emergencyContactName()));
+        driver.setEmergencyContactPhone(Text.clean(r.emergencyContactPhone()));
+        driver.setDateOfBirth(r.dateOfBirth());
+        driver.setJoinedOn(r.joinedOn());
+        driver.setMonthlySalary(r.monthlySalary());
     }
 
     /** Assigns the driver to a vehicle (one driver per vehicle), or unassigns when vehicleId is null. */
@@ -129,6 +154,7 @@ public class DriverService {
         if (vehicleId == null) {
             if (current != null) {
                 current.setDriver(null);
+                closeAssignments(current);
             }
             return;
         }
@@ -143,9 +169,24 @@ public class DriverService {
         }
         if (current != null) {
             current.setDriver(null);
+            closeAssignments(current);
             vehicles.flush(); // release the unique driver_id before reassigning
         }
         target.setDriver(driver);
+        assignments.save(new DriverAssignment(target, driver, java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC),
+                com.fleetpro.audit.AuditServiceUser.name()));
+    }
+
+    private void closeAssignments(Vehicle vehicle) {
+        java.time.OffsetDateTime now = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC);
+        assignments.findByVehicleIdAndUnassignedAtIsNull(vehicle.getId()).forEach(a -> a.setUnassignedAt(now));
+    }
+
+    @Transactional(readOnly = true)
+    public List<com.fleetpro.fleet.vehicle.VehicleService.AssignmentView> assignments(long driverId) {
+        require(driverId);
+        return assignments.findByDriverIdOrderByAssignedAtDesc(driverId).stream()
+                .map(com.fleetpro.fleet.vehicle.VehicleService.AssignmentView::of).toList();
     }
 
     DriverResponse toResponse(Driver d) {
@@ -156,6 +197,8 @@ public class DriverService {
                 d.getLicenceNumber(), d.getLicenceClass(), expiry,
                 expiry != null && expiry.isBefore(today),
                 expiry != null && !expiry.isBefore(today) && !expiry.isAfter(today.plusDays(30)),
-                d.getStatus(), d.getNotes(), VehicleRef.of(vehicle));
+                d.getStatus(), d.getNotes(), VehicleRef.of(vehicle), d.getEmergencyContactName(),
+                d.getEmergencyContactPhone(), d.getDateOfBirth(), d.getJoinedOn(), d.getMonthlySalary(),
+                expiry == null ? null : java.time.temporal.ChronoUnit.DAYS.between(today, expiry));
     }
 }
