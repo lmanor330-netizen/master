@@ -2,7 +2,7 @@
 // sync with the GPS server, import of devices found on the server, and bulk registration from CSV.
 import { api, download } from '../api.js';
 import { GPS } from '../config.js';
-import { crudPage } from '../crud.js';
+import { can, crudPage } from '../crud.js';
 import {
     $, alertHtml, busy, closeModal, esc, icon, kpiHtml, openModal, setKpi, state, toast,
 } from '../ui.js';
@@ -21,7 +21,7 @@ const STATUS_FILTERS = [
 ];
 
 export async function render(container, { meta }) {
-    const canEdit = state.user.canEdit;
+    const canEdit = can('GPS_MANAGE');
     const actions = canEdit ? `<button type="button" class="btn" data-bulk>${icon('file-up')}Bulk import (CSV)</button>
         <button type="button" class="btn" data-sync>${icon('refresh-cw')}Sync now</button>
         <a class="btn btn-primary" href="#/gps-connect">${icon('plus')}Connect device</a>` : '';
@@ -37,6 +37,7 @@ export async function render(container, { meta }) {
 
     const table = crudPage(container, {
         endpoint: '/api/gps-devices',
+        canEdit,
         singular: 'GPS device',
         plural: 'GPS devices',
         addLabel: 'Connect device',

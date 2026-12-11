@@ -278,6 +278,10 @@ public class GpsDeviceService {
         if (r.vehicleId() != null && r.newVehicle() != null) {
             throw new BadRequestException("Choose an existing vehicle or add a new one, not both");
         }
+        if (r.newVehicle() != null && !currentUserHas(com.fleetpro.auth.Permission.FLEET_EDIT)) {
+            // Adding a vehicle is a fleet change: GPS operators link devices to existing vehicles only.
+            throw new org.springframework.security.access.AccessDeniedException("Adding vehicles needs fleet edit access");
+        }
         Long id = tx.execute(s -> {
             GpsDevice device = devices.findByOrganizationIdAndUniqueIdIgnoreCase(org(), uniqueId).orElse(null);
             if (device != null && !device.isArchived() && device.getRegistrationStatus() != RegistrationStatus.DISCOVERED) {
@@ -1125,5 +1129,10 @@ public class GpsDeviceService {
 
     private static OffsetDateTime now() {
         return OffsetDateTime.now(ZoneOffset.UTC);
+    }
+
+    private static boolean currentUserHas(com.fleetpro.auth.Permission p) {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> p.authority().equals(a.getAuthority()));
     }
 }

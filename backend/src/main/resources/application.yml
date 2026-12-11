@@ -100,7 +100,7 @@ fleetpro:
     # Largest accepted upload, per file. Files are stored in PostgreSQL (persistent), not on local disk.
     max-file-bytes: ${FLEETPRO_DOCUMENT_MAX_BYTES:5242880}
   # Time zone for alert messages, working hours and CSV exports.
-  timezone: ${FLEETPRO_TIMEZONE:Asia/Kolkata}
+  timezone: ${FLEETPRO_TIMEZONE:${FLEETPRO_TIME_ZONE:Asia/Kolkata}}
   # Public address of this app, used only for links in alert emails (optional).
   public-url: ${FLEETPRO_PUBLIC_URL:}
   history:

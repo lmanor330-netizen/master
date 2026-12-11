@@ -1,6 +1,7 @@
 // Connect GPS device wizard in three steps: 1 choose device, 2 connect and assign (details, registration on the
 // GPS server, setup instructions), 3 verify. Registration is idempotent (request key), so retries never create duplicates.
 // Supports #/gps-connect?vehicle=<id> (pre-select a vehicle) and ?type=TRACKER|ANDROID|IPHONE.
+import { can } from '../crud.js';
 import { api } from '../api.js';
 import { GPS } from '../config.js';
 import {
@@ -20,8 +21,8 @@ const FUEL_TYPES = ['DIESEL', 'PETROL', 'CNG', 'LPG', 'ELECTRIC', 'OTHER'];
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export async function render(container, { meta, params }) {
-    if (!state.user.canEdit) {
-        container.innerHTML = `${pageHead(meta)}${alertHtml('info', 'Only managers and administrators can connect GPS devices. <a class="link" href="#/gps-devices">Back to GPS devices</a>')}`;
+    if (!can('GPS_MANAGE')) {
+        container.innerHTML = `${pageHead(meta)}${alertHtml('info', 'Your role cannot connect GPS devices. <a class="link" href="#/gps-devices">Back to GPS devices</a>')}`;
         return null;
     }
     const [catalog, vehicles] = await Promise.all([loadCatalog({ fresh: true }), api('/api/vehicles/options')]);
@@ -137,7 +138,7 @@ export async function render(container, { meta, params }) {
               <div class="form-section">Vehicle</div>
               <fieldset class="full radio-row" aria-label="Vehicle">
                 <label class="check"><input type="radio" name="vehicleMode" value="existing"${v.vehicleMode === 'existing' ? ' checked' : ''}> Existing vehicle</label>
-                <label class="check"><input type="radio" name="vehicleMode" value="new"${v.vehicleMode === 'new' ? ' checked' : ''}> Add a new vehicle</label>
+                ${can('FLEET_EDIT') ? `<label class="check"><input type="radio" name="vehicleMode" value="new"${v.vehicleMode === 'new' ? ' checked' : ''}> Add a new vehicle</label>` : ''}
                 <label class="check"><input type="radio" name="vehicleMode" value="none"${v.vehicleMode === 'none' ? ' checked' : ''}> Link later</label>
               </fieldset>
               <div class="full form-grid nested" data-mode="existing">

@@ -243,6 +243,8 @@ th.num .sort-btn { flex-direction: row-reverse; }
 .tabs button:hover, .tabs a:hover { color: var(--text); }
 .tabs button.is-active, .tabs a.is-active { color: var(--primary); border-bottom-color: var(--primary); }
 .tabs .icon { width: 16px; height: 16px; }
+.tabs.tabs-wrap { flex-wrap: wrap; }
+@media (max-width: 760px) { .tabs.tabs-wrap { flex-wrap: nowrap; } }
 .segmented { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); }
 .segmented button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm);
     background: transparent; color: var(--text-2); font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; }

@@ -1,5 +1,6 @@
 package com.fleetpro.organization;
 
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -268,14 +269,33 @@ class SaasIntegrationTest {
         assertThat(body(send(other, "GET", "/api/reports/ops/geofence-events", null)).get("total").asLong()).isZero();
         assertThat(send(other, "GET", "/api/reports/ops/alerts.csv", null).andReturn().getResponse()
                 .getContentAsString().lines().count()).isEqualTo(1);
+        // ... and its data export holds only its own users and none of the first company's alerts.
+        var started = mvc.perform(MockMvcRequestBuilders
+                .get("/api/organization/export").session(other)).andReturn();
+        byte[] zipped = mvc.perform(MockMvcRequestBuilders
+                .asyncDispatch(started)).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        StringBuilder all = new StringBuilder();
+        String exportedUsers = "";
+        try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zipped))) {
+            for (var e = zip.getNextEntry(); e != null; e = zip.getNextEntry()) {
+                String text = new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                all.append(text);
+                if (e.getName().equals("app_user.csv")) {
+                    exportedUsers = text;
+                }
+            }
+        }
+        // The platform administrator's own actions inside this company are part of its audit log; its account is not.
+        assertThat(exportedUsers).contains("iso.admin").doesNotContain("saas-root");
+        assertThat(all.toString()).doesNotContain("Entered Depot");
     }
 
     @Test
     void exportHealthAndHeaders() throws Exception {
         MockHttpSession root = Sessions.login(mvc, "saas-root", "saas-root-password");
-        var started = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+        var started = mvc.perform(MockMvcRequestBuilders
                 .get("/api/organization/export").session(root)).andReturn();
-        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+        var response = mvc.perform(MockMvcRequestBuilders
                 .asyncDispatch(started)).andExpect(status().isOk()).andReturn().getResponse();
         assertThat(response.getHeader("Content-Disposition")).contains("fleetpro-export-");
         var names = new java.util.ArrayList<String>();
@@ -305,5 +325,37 @@ class SaasIntegrationTest {
         assertThat(ready.getHeader("Permissions-Policy")).contains("camera=()");
         assertThat(ready.getHeader("Content-Security-Policy")).contains("default-src");
         assertThat(ready.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    com.fleetpro.common.DataRetentionJob retention;
+
+    @Test
+    void retentionRemovesOnlyOldTemporaryData() {
+        jdbc.update("INSERT INTO gps_device_event (organization_id, event_type, success, created_at) "
+                + "VALUES (1, 'SYNC', TRUE, ?)", java.sql.Timestamp.from(java.time.Instant.now().minus(400,
+                        java.time.temporal.ChronoUnit.DAYS)));
+        jdbc.update("INSERT INTO gps_device_event (organization_id, event_type, success, created_at) "
+                + "VALUES (1, 'SYNC', TRUE, CURRENT_TIMESTAMP)");
+        long auditBefore = jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Long.class);
+        var r = retention.purge(java.time.Instant.now());
+        assertThat(r.deviceEvents()).isEqualTo(1);
+        assertThat(r.audit()).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Long.class)).isEqualTo(auditBefore);
+    }
+
+    @Test
+    void gpsOperatorCannotAddVehiclesThroughTheDeviceWizard() throws Exception {
+        MockHttpSession root = Sessions.login(mvc, "saas-root", "saas-root-password");
+        send(root, "POST", "/api/users", Map.of("username", "gps.op", "password", "gps-op-password-1",
+                "role", "GPS_OPERATOR")).andExpect(status().isCreated());
+        MockHttpSession op = Sessions.login(mvc, "gps.op", "gps-op-password-1");
+        long vehiclesBefore = jdbc.queryForObject("SELECT COUNT(*) FROM vehicle", Long.class);
+        send(op, "POST", "/api/gps-devices", Map.of("deviceType", "ANDROID", "name", "Op phone", "uniqueId", "778899",
+                "newVehicle", Map.of("registrationNumber", "KA 01 OP 1", "vehicleType", "TRUCK", "fuelType", "DIESEL")))
+                .andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM vehicle", Long.class)).isEqualTo(vehiclesBefore);
+        send(op, "POST", "/api/vehicles", Map.of("registrationNumber", "KA 01 OP 2", "vehicleType", "TRUCK",
+                "fuelType", "DIESEL")).andExpect(status().isForbidden());
     }
 }

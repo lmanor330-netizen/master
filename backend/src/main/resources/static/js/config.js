@@ -65,7 +65,7 @@ export const NAVIGATION = [
     {
         label: 'Analytics',
         items: [
-            { route: 'reports', perm: 'REPORTS_VIEW', label: 'Reports', icon: 'chart-column', title: 'Reports', subtitle: 'Utilization, trips, fuel and expenses with CSV export' },
+            { route: 'reports', perm: 'REPORTS_VIEW', label: 'Reports', icon: 'chart-column', title: 'Reports', subtitle: 'Fleet, GPS, driver, maintenance, finance and document reports with CSV export and printing' },
         ],
     },
     {

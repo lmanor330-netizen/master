@@ -56,7 +56,7 @@ export async function render(container, { meta, params }) {
 
     container.innerHTML = `
       ${pageHead(meta)}
-      <div class="tabs" role="tablist" aria-label="Report">
+      <div class="tabs tabs-wrap" role="tablist" aria-label="Report">
         ${Object.entries(allowed).map(([key, r]) => `<button type="button" role="tab" data-tab="${key}" aria-selected="${key === current}" class="${key === current ? 'is-active' : ''}">${icon(r.iconName)}${esc(r.label)}</button>`).join('')}
       </div>
       <section class="card">
