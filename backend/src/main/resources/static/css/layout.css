@@ -333,3 +333,5 @@ dialog.modal.search-modal { width: min(620px, calc(100vw - 24px)); margin-top: 1
     .header-actions { gap: 2px; }
     #theme-toggle { display: none; }
 }
+/* Placeholders filled later (notices, onboarding checklist) take no space while empty. */
+[data-notice]:empty, [data-onboarding]:empty, [data-banners]:empty, [data-form-error]:empty { display: none; }
