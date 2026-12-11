@@ -25,13 +25,23 @@ import jakarta.validation.constraints.Size;
 public class UserController {
 
     private final UserService userService;
+    private final AccountTokenService tokens;
+    private final AppUserRepository users;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService, AccountTokenService tokens, AppUserRepository users) {
         this.userService = userService;
+        this.tokens = tokens;
+        this.users = users;
+    }
+
+    /** A new user, plus the invitation link when no password was given (shown once to the administrator). */
+    public record CreatedUser(long id, String username, String fullName, String email, Role role, String roleLabel,
+            boolean enabled, java.time.OffsetDateTime lastLoginAt, boolean invitationPending,
+            AccountTokenService.IssuedLink invitation) {
     }
 
     public record CreateUser(@NotBlank @Size(max = 100) String username, @Size(max = 150) String fullName,
-            @Size(max = 150) String email, @NotNull Role role, @NotBlank String password) {
+            @Size(max = 150) String email, @NotNull Role role, String password) {
     }
 
     public record UpdateUser(@Size(max = 150) String fullName, @Size(max = 150) String email, Role role,
@@ -45,9 +55,22 @@ public class UserController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public UserService.UserView create(@Valid @RequestBody CreateUser body, Authentication auth) {
-        return userService.create(body.username(), body.fullName(), body.email(), body.role(), body.password(),
-                auth.getName());
+    public CreatedUser create(@Valid @RequestBody CreateUser body, Authentication auth) {
+        UserService.UserView u = userService.create(body.username(), body.fullName(), body.email(), body.role(),
+                body.password(), auth.getName());
+        AccountTokenService.IssuedLink invitation = u.invitationPending()
+                ? tokens.issue(users.findById(u.id()).orElseThrow(), AccountTokenService.Purpose.INVITE, auth.getName())
+                : null;
+        return new CreatedUser(u.id(), u.username(), u.fullName(), u.email(), u.role(), u.roleLabel(), u.enabled(),
+                u.lastLoginAt(), u.invitationPending(), invitation);
+    }
+
+    /** A new invitation link (for a pending user) or a password reset link (for anyone else). */
+    @PostMapping("/{id}/link")
+    public AccountTokenService.IssuedLink link(@PathVariable long id, Authentication auth) {
+        AppUser user = userService.forLink(id, auth.getName());
+        return tokens.issue(user, user.isInvitationPending() ? AccountTokenService.Purpose.INVITE
+                : AccountTokenService.Purpose.RESET, auth.getName());
     }
 
     @PutMapping("/{id}")

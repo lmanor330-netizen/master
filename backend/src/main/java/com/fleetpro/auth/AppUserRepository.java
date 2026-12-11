@@ -18,4 +18,6 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
     long countByOrganizationIdAndRoleInAndEnabledTrue(Long organizationId, java.util.Collection<Role> roles);
 
     long countByOrganizationId(Long organizationId);
+
+    List<AppUser> findByEmailIgnoreCase(String email);
 }

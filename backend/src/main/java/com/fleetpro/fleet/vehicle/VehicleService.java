@@ -45,6 +45,9 @@ public class VehicleService {
             "type", "vehicleType", "odometer", "odometerKm", "status", "status", "make", "make");
 
     private final VehicleRepository vehicles;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fleetpro.organization.SubscriptionService subscriptions;
     private final DriverRepository drivers;
     private final EntityManager em;
     private final GpsDeviceRepository gpsDevices;
@@ -191,6 +194,7 @@ public class VehicleService {
     }
 
     public VehicleResponse create(VehicleRequest request, String actor) {
+        subscriptions.checkCanAdd(com.fleetpro.organization.SubscriptionService.Resource.VEHICLES, 1);
         Vehicle vehicle = new Vehicle();
         apply(vehicle, request);
         Driver driver = vehicle.getDriver();
@@ -333,6 +337,9 @@ public class VehicleService {
 
     public VehicleResponse restore(long id) {
         Vehicle vehicle = require(id);
+        if (vehicle.isArchived()) {
+            subscriptions.checkCanAdd(com.fleetpro.organization.SubscriptionService.Resource.VEHICLES, 1);
+        }
         vehicle.setArchived(false);
         vehicle.setArchivedAt(null);
         return toResponse(vehicle);

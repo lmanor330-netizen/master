@@ -30,6 +30,9 @@ public class UserService {
     private final OrganizationRepository organizations;
     private final com.fleetpro.audit.AuditService audit;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fleetpro.organization.SubscriptionService subscriptions;
+
     public UserService(AppUserRepository users, PasswordEncoder passwordEncoder, OrganizationRepository organizations,
             com.fleetpro.audit.AuditService audit) {
         this.audit = audit;
@@ -39,10 +42,10 @@ public class UserService {
     }
 
     public record UserView(long id, String username, String fullName, String email, Role role, String roleLabel,
-            boolean enabled, java.time.OffsetDateTime lastLoginAt) {
+            boolean enabled, java.time.OffsetDateTime lastLoginAt, boolean invitationPending) {
         static UserView of(AppUser u) {
             return new UserView(u.getId(), u.getUsername(), u.getFullName(), u.getEmail(), u.getRole(),
-                    u.getRole().label(), u.isEnabled(), u.getLastLoginAt());
+                    u.getRole().label(), u.isEnabled(), u.getLastLoginAt(), u.isInvitationPending());
         }
     }
 
@@ -132,9 +135,18 @@ public class UserService {
         return create(username, fullName, null, role, password, null);
     }
 
-    /** Creates a user in the session's organization. Only a platform administrator can create another one. */
+    /**
+     * Creates a user in the session's organization. Only a platform administrator can create another one. Without a
+     * password the user is invited: they cannot sign in until they choose a password through the invitation link.
+     */
     public UserView create(String username, String fullName, String email, Role role, String password,
             String actingUser) {
+        return UserView.of(createIn(TenantContext.require(), username, fullName, email, role, password, actingUser));
+    }
+
+    /** Creates a user in the given organization (callers have checked the caller may act there). */
+    public AppUser createIn(long organizationId, String username, String fullName, String email, Role role,
+            String password, String actingUser) {
         String name = username == null ? "" : username.trim();
         if (!USERNAME.matcher(name).matches()) {
             throw new BadRequestException("Username must be 3-100 characters: letters, digits, . _ @ -");
@@ -149,14 +161,21 @@ public class UserService {
         if (users.existsByUsernameIgnoreCase(name)) {
             throw new ConflictException("A user with this username already exists");
         }
-        PasswordPolicy.check(password);
-        AppUser user = new AppUser(name.toLowerCase(Locale.ROOT), trim(fullName), passwordEncoder.encode(password), role,
-                TenantContext.require());
+        subscriptions.checkCanAdd(organizationId, com.fleetpro.organization.SubscriptionService.Resource.USERS, 1);
+        boolean invite = password == null || password.isEmpty();
+        if (!invite) {
+            PasswordPolicy.check(password);
+        }
+        // An invited user gets a random password nobody knows, so the account cannot be used before acceptance.
+        String secret = invite ? java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID().toString().substring(0, 18) : password;
+        AppUser user = new AppUser(name.toLowerCase(Locale.ROOT), trim(fullName), passwordEncoder.encode(secret), role,
+                organizationId);
         user.setEmail(email(email));
+        user.setInvitationPending(invite);
         AppUser saved = users.save(user);
-        audit.record("USER_CREATE", "User", saved.getId(), "User " + saved.getUsername() + " created as "
-                + role.label(), null);
-        return UserView.of(saved);
+        audit.record(organizationId, actingUser == null ? com.fleetpro.audit.AuditService.actor() : actingUser, "USER_CREATE", "User", saved.getId(), "User " + saved.getUsername()
+                + (invite ? " invited as " : " created as ") + role.label(), null);
+        return saved;
     }
 
     /** Updates name, role, status and optionally resets the password. */
@@ -188,6 +207,9 @@ public class UserService {
             }
             if (!enabled) {
                 ensureNotLastAdmin(user);
+            } else {
+                subscriptions.checkCanAdd(user.getOrganizationId(),
+                        com.fleetpro.organization.SubscriptionService.Resource.USERS, 1);
             }
             user.setEnabled(enabled);
             securityChange = true;
@@ -195,6 +217,7 @@ public class UserService {
         if (newPassword != null && !newPassword.isEmpty()) {
             PasswordPolicy.check(newPassword);
             user.setPasswordHash(passwordEncoder.encode(newPassword));
+            user.setInvitationPending(false);
             securityChange = true;
         }
         user.setFullName(trim(fullName));
@@ -244,6 +267,22 @@ public class UserService {
         user.invalidateSessions();
         audit.record(user.getOrganizationId(), user.getUsername(), "PASSWORD_CHANGE", "User", user.getId(),
                 "Own password changed", null);
+        return user;
+    }
+
+    /**
+     * A user of the session's organization for whom the caller may create an invitation or reset link (the same
+     * rule as setting their password: platform administrators only for a platform administrator).
+     */
+    public AppUser forLink(long id, String actingUser) {
+        AppUser user = inOrganization(id);
+        if (user.getRole() == Role.SUPER_ADMIN && !actorIsSuperAdmin(actingUser)) {
+            throw new org.springframework.security.access.AccessDeniedException("Only platform administrators can "
+                    + "reset a platform administrator's password");
+        }
+        if (!user.isEnabled()) {
+            throw new ConflictException("Activate the user first");
+        }
         return user;
     }
 

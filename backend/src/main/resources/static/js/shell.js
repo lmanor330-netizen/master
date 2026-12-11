@@ -3,7 +3,8 @@
 import { api } from './api.js';
 import { APP, NAVIGATION, SUB_PAGES } from './config.js';
 import { effectiveTheme, onThemeChange, setAccent, setTheme } from './theme.js';
-import { $, $$, avatarHtml, dropdown, esc, fmtAgo, icon, label, state } from './ui.js';
+import { $, $$, avatarHtml, dropdown, esc, fmtAgo, icon, label, state, toast } from './ui.js';
+import { initSearch } from './search.js';
 
 const SIDEBAR_KEY = 'fleetpro.sidebar';
 
@@ -44,6 +45,9 @@ export function initShell({ onLogout }) {
     logoutHandler = onLogout;
     renderUser();
     applyBranding();
+    initSearch();
+    renderOrgSwitch();
+    refreshBanner();
     startStatusPolling();
     if (!wired) {
         wireOnce();
@@ -55,7 +59,10 @@ function renderUser() {
     $('#app-view').classList.toggle('is-collapsed', document.documentElement.classList.contains('nav-collapsed'));
     $('#sidebar-brand').innerHTML = brandHtml();
     $('#sidebar-collapse').innerHTML = icon('chevrons-left');
-    $('#nav').innerHTML = NAVIGATION.map((group) => `<div class="nav-group">
+    // Pages the user may not open are left out; the server enforces the same permissions.
+    const allowed = (item) => !item.perm || (state.user.permissions || []).includes(item.perm);
+    $('#nav').innerHTML = NAVIGATION.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length)
+        .map((group) => `<div class="nav-group">
         <div class="nav-group-label"><span>${esc(group.label)}</span></div>
         ${group.items.map((item) => `<a class="nav-link" href="#/${item.route}" data-route="${item.route}" data-tooltip="${esc(item.label)}">
             ${icon(item.icon)}<span class="label">${esc(item.label)}</span>${item.route === 'maintenance' ? '<span class="nav-badge" data-maint-badge hidden></span>' : ''}</a>`).join('')}
@@ -72,6 +79,7 @@ function renderUser() {
         <a class="menu-item" href="#/settings?tab=account">${icon('user')}My account</a>
         <a class="menu-item" href="#/settings?tab=appearance">${icon('palette')}Appearance</a>
         ${user.admin ? `<a class="menu-item" href="#/settings">${icon('settings')}Settings</a>` : ''}
+        ${user.organizationName ? `<div class="menu-sep"></div><div class="menu-note">${icon('building-2')}<span>${esc(user.organizationName)}</span></div>` : ''}
         <div class="menu-sep"></div>
         <button type="button" class="menu-item danger" data-logout>${icon('log-out')}Sign out</button>`;
     $('#profile-menu').innerHTML = menuItems;
@@ -128,6 +136,62 @@ function wireOnce() {
     paintTheme();
 
     dropdown($('#notif-btn'), $('#notif-menu'));
+}
+
+// ---- Organization switcher (platform administrators) and subscription notice --------------------
+
+function renderOrgSwitch() {
+    const user = state.user;
+    const box = $('#org-switch');
+    const orgs = user.organizations || [];
+    box.hidden = !user.superAdmin || orgs.length < 2;
+    if (box.hidden) return;
+    const away = user.organizationId !== user.homeOrganizationId;
+    $('#org-btn').className = `org-btn${away ? ' is-away' : ''}`;
+    $('#org-btn').innerHTML = `${icon('building-2')}<span class="label">${esc(user.organizationName || 'Organization')}</span>${icon('chevron-down')}`;
+    $('#org-btn').setAttribute('aria-label', `Organization: ${user.organizationName}. Switch organization`);
+    $('#org-btn').setAttribute('data-tooltip', away ? 'You are working inside a customer organization' : 'Switch organization');
+    $('#org-menu').innerHTML = `<div class="menu-label">Work in organization</div>
+        ${orgs.map((o) => `<button type="button" class="menu-item${o.id === user.organizationId ? ' is-current' : ''}" data-org="${o.id}" ${o.id === user.organizationId ? 'aria-current="true"' : ''}>
+          ${icon(o.id === user.organizationId ? 'check' : 'building-2')}<span>${esc(o.name)}</span>${o.status !== 'ACTIVE' ? `<span class="badge error">${esc(label(o.status))}</span>` : ''}</button>`).join('')}
+        <div class="menu-sep"></div>
+        <a class="menu-item" href="#/settings?tab=organizations">${icon('settings')}Manage organizations</a>`;
+    if (!box.dataset.wired) {
+        box.dataset.wired = '1';
+        dropdown($('#org-btn'), $('#org-menu'));
+        $('#org-menu').addEventListener('click', async (e) => {
+            const b = e.target.closest('[data-org]');
+            if (!b || Number(b.dataset.org) === state.user.organizationId) return;
+            try {
+                await api('/api/account/organization', { method: 'POST', body: { organizationId: Number(b.dataset.org) } });
+                // Reload so every page, cache and timer starts clean inside the chosen organization.
+                window.location.hash = `#/${APP.defaultRoute}`;
+                window.location.reload();
+            } catch (err) {
+                toast(err.message, 'error');
+            }
+        });
+    }
+}
+
+/** A notice above every page: working inside another organization, or a subscription that needs attention. */
+export async function refreshBanner() {
+    const banner = $('#app-banner');
+    const user = state.user;
+    const parts = [];
+    if (user.superAdmin && user.organizationId !== user.homeOrganizationId) {
+        parts.push(`${icon('building-2')}<span>You are working inside <strong>${esc(user.organizationName)}</strong> as platform administrator. Changes are recorded in its audit log.</span>`);
+    }
+    if (user.admin) {
+        try {
+            const sub = await api('/api/organization/subscription');
+            if (sub.warning) parts.push(`${icon('triangle-alert')}<span>${esc(sub.warning)}</span>`);
+        } catch {
+            // no notice
+        }
+    }
+    banner.innerHTML = parts.map((p) => `<div class="app-banner-row">${p}</div>`).join('');
+    banner.hidden = !parts.length;
 }
 
 /** Company name and accent colour chosen in Settings → Appearance. */

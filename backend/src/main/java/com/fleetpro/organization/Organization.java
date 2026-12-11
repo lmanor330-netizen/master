@@ -38,6 +38,23 @@ public class Organization extends BaseEntity {
     @Column(name = "onboarding_completed", nullable = false)
     private boolean onboardingCompleted;
 
+    /** Plan chosen by the platform administrator; null = no plan and no limits. */
+    @Column(name = "plan_id")
+    private Long planId;
+
+    /** NONE, TRIAL, ACTIVE, PAST_DUE or CANCELLED. Set by the platform administrator (no payment gateway). */
+    @Column(name = "subscription_status", nullable = false, length = 20)
+    private String subscriptionStatus = "NONE";
+
+    @Column(name = "trial_ends_on")
+    private java.time.LocalDate trialEndsOn;
+
+    @Column(name = "paid_until")
+    private java.time.LocalDate paidUntil;
+
+    @Column(name = "billing_note", length = 300)
+    private String billingNote;
+
     protected Organization() {
     }
 
@@ -65,4 +82,14 @@ public class Organization extends BaseEntity {
     public void setGstin(String gstin) { this.gstin = gstin; }
     public boolean isOnboardingCompleted() { return onboardingCompleted; }
     public void setOnboardingCompleted(boolean onboardingCompleted) { this.onboardingCompleted = onboardingCompleted; }
+    public Long getPlanId() { return planId; }
+    public void setPlanId(Long planId) { this.planId = planId; }
+    public String getSubscriptionStatus() { return subscriptionStatus; }
+    public void setSubscriptionStatus(String subscriptionStatus) { this.subscriptionStatus = subscriptionStatus; }
+    public java.time.LocalDate getTrialEndsOn() { return trialEndsOn; }
+    public void setTrialEndsOn(java.time.LocalDate trialEndsOn) { this.trialEndsOn = trialEndsOn; }
+    public java.time.LocalDate getPaidUntil() { return paidUntil; }
+    public void setPaidUntil(java.time.LocalDate paidUntil) { this.paidUntil = paidUntil; }
+    public String getBillingNote() { return billingNote; }
+    public void setBillingNote(String billingNote) { this.billingNote = billingNote; }
 }

@@ -60,6 +60,11 @@ public class AuditService {
         }
     }
 
+    /** The signed-in user's name, or "system". */
+    public static String actor() {
+        return currentUser();
+    }
+
     static String currentUser() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || auth instanceof AnonymousAuthenticationToken || !auth.isAuthenticated()) {

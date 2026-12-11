@@ -35,6 +35,15 @@ public class AuthController {
         return Map.of("headerName", token.getHeaderName());
     }
 
+    public record RoleInfo(Role role, String label, java.util.Set<Permission> permissions) {
+    }
+
+    /** The fixed roles and what each may do (for the Roles page). */
+    @GetMapping("/api/auth/roles")
+    public java.util.List<RoleInfo> roles() {
+        return java.util.Arrays.stream(Role.values()).map(r -> new RoleInfo(r, r.label(), r.permissions())).toList();
+    }
+
     @GetMapping("/api/auth/me")
     public CurrentUser me(Authentication authentication) {
         return userService.currentUser(authentication.getName());

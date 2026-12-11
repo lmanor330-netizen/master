@@ -45,6 +45,18 @@ public class AppUser extends BaseEntity {
     @Column(name = "alert_emails", nullable = false)
     private boolean alertEmails = true;
 
+    /** Created by invitation and not yet accepted: no usable password. */
+    @Column(name = "invitation_pending", nullable = false)
+    private boolean invitationPending;
+
+    public boolean isInvitationPending() {
+        return invitationPending;
+    }
+
+    public void setInvitationPending(boolean invitationPending) {
+        this.invitationPending = invitationPending;
+    }
+
     public boolean isAlertEmails() {
         return alertEmails;
     }

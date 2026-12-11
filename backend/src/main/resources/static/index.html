@@ -108,8 +108,11 @@
                     <span id="caps-hint" class="hint" hidden>Caps Lock is on.</span>
                 </label>
                 <button type="submit" id="login-submit" class="btn btn-primary btn-block"><span>Sign in</span></button>
+                <button type="button" class="btn btn-link forgot-link" id="forgot-link">Forgot password?</button>
                 <p class="login-foot">Accounts are created by your FleetPro administrator.<br><span id="login-copyright"></span></p>
             </form>
+            <!-- Invitation, password reset and "forgot password" (filled by js/account-links.js) -->
+            <div id="link-panel" class="login-form" hidden></div>
         </section>
     </main>
 
@@ -136,6 +139,11 @@
                     <h1 id="page-title" tabindex="-1"></h1>
                 </div>
                 <div class="header-actions">
+                    <button type="button" class="search-trigger" id="search-btn" aria-label="Search (Ctrl+K)" aria-keyshortcuts="Control+K Meta+K"></button>
+                    <div class="dropdown" id="org-switch" hidden>
+                        <button type="button" class="org-btn" id="org-btn"></button>
+                        <div class="menu org-menu" id="org-menu" hidden></div>
+                    </div>
                     <span id="gps-status" class="gps-pill" role="status" hidden></span>
                     <div class="dropdown">
                         <button type="button" class="btn btn-ghost btn-icon bell" id="notif-btn" aria-label="Notifications"></button>
@@ -149,6 +157,7 @@
                 </div>
             </header>
 
+            <div id="app-banner" class="app-banner" hidden></div>
             <main id="page" class="page" tabindex="-1" aria-live="polite"></main>
         </div>
     </div>

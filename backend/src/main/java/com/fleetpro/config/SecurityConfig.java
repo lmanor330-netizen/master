@@ -60,11 +60,16 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.svg",
                                 "/css/**", "/js/**", "/vendor/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/health", "/api/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/health", "/api/auth/csrf", "/api/auth/forgot")
+                                .permitAll()
+                        // Invitation and password-reset links (token in the body; CSRF still required).
+                        .requestMatchers(HttpMethod.POST, "/api/auth/link/inspect", "/api/auth/link/complete",
+                                "/api/auth/forgot").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/api/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         // Account endpoints every signed-in user needs.
-                        .requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/config").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/auth/roles", "/api/config", "/api/search",
+                                "/api/organization/subscription").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/account/password", "/api/account/organization")
                                 .authenticated()
                         .requestMatchers("/api/notifications/**", "/api/account/preferences").authenticated()
@@ -75,6 +80,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/settings/**", "/api/organization/**")
                                 .hasAuthority(perm(Permission.SETTINGS_MANAGE))
                         // Reading.
+                        // Fleet counts and the activity feed (money items are removed for non-finance roles).
+                        .requestMatchers(HttpMethod.GET, "/api/analytics/summary", "/api/analytics/activity",
+                                "/api/analytics/alerts").hasAuthority(perm(Permission.FLEET_VIEW))
                         .requestMatchers(HttpMethod.GET, "/api/fuel/**", "/api/expenses/**", "/api/payments/**",
                                 "/api/analytics/**", "/api/profitability/**")
                                 .hasAuthority(perm(Permission.FINANCE_VIEW))

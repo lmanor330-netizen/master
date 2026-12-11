@@ -47,7 +47,7 @@ async function alertsTab(body, refs, params, manage) {
     } catch {
         // filters still work without labels
     }
-    const q = { type: params.get('type') || '', severity: '', status: '', unread: '', vehicleId: params.get('vehicleId') || '', page: 0, size: 25 };
+    const q = { type: params.get('type') || '', severity: params.get('severity') || '', status: params.get('status') || '', unread: '', vehicleId: params.get('vehicleId') || '', page: 0, size: 25 };
     body.innerHTML = `<section class="card">
         <form class="toolbar" data-filters>
           <label class="field"><span>Type</span><select class="select" name="type"><option value="">All types</option>
@@ -69,6 +69,8 @@ async function alertsTab(body, refs, params, manage) {
       <p class="muted small page-note">GPS alerts are created only from real positions reported by your GPS server (never from demo data), and sensor alerts only for devices that report that sensor. Alerts are checked every 30 seconds; maintenance and expiry alerts hourly.</p>`;
     const form = $('[data-filters]', body);
     const rows = $('[data-rows]', body);
+    form.severity.value = q.severity;
+    form.status.value = q.status;
     let alive = true;
 
     async function load() {

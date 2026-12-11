@@ -34,7 +34,12 @@ public class AnalyticsController {
     }
 
     @GetMapping("/activity")
-    public List<AnalyticsService.Activity> activity(@RequestParam(defaultValue = "10") int limit) {
-        return service.activity(limit);
+    public List<AnalyticsService.Activity> activity(@RequestParam(defaultValue = "10") int limit,
+            org.springframework.security.core.Authentication auth) {
+        boolean finance = auth.getAuthorities().stream()
+                .anyMatch(a -> com.fleetpro.auth.Permission.FINANCE_VIEW.authority().equals(a.getAuthority()));
+        List<AnalyticsService.Activity> all = service.activity(limit);
+        // Fuel and expense entries carry amounts: only roles that may see finance get them.
+        return finance ? all : all.stream().filter(a -> !"FUEL".equals(a.type()) && !"EXPENSE".equals(a.type())).toList();
     }
 }
