@@ -234,4 +234,76 @@ class SaasIntegrationTest {
         assertThat(body(send(viewer, "GET", "/api/search?q=k", null))).isEmpty();
         send(null, "GET", "/api/search?q=tata", null).andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void operationalReports() throws Exception {
+        MockHttpSession root = Sessions.login(mvc, "saas-root", "saas-root-password");
+        long org = 1;
+        jdbc.update("INSERT INTO alert (organization_id, alert_type, severity, dedupe_key, title, occurred_at, created_at, "
+                + "updated_at) VALUES (?, 'GEOFENCE_ENTER', 'INFO', 'r1', 'Entered Depot', CURRENT_TIMESTAMP, "
+                + "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", org);
+        for (String kind : new String[] { "alerts", "geofence-events", "devices", "documents", "vehicle-status",
+                "driver-activity", "maintenance" }) {
+            JsonNode r = body(send(root, "GET", "/api/reports/ops/" + kind, null).andExpect(status().isOk()));
+            assertThat(r.get("columns").size()).as(kind).isGreaterThan(3);
+            assertThat(r.get("rows").size()).isEqualTo((int) Math.min(r.get("total").asLong(), 25));
+        }
+        JsonNode events = body(send(root, "GET", "/api/reports/ops/geofence-events", null));
+        assertThat(events.get("total").asLong()).isEqualTo(1);
+        assertThat(events.get("rows").get(0).get(3).asString()).isEqualTo("Entered");
+        String csv = send(root, "GET", "/api/reports/ops/alerts.csv", null).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(csv.lines().count()).isEqualTo(2);
+        send(root, "GET", "/api/reports/ops/users", null).andExpect(status().isBadRequest());
+        send(root, "GET", "/api/reports/ops/alerts?from=2020-01-01&to=2026-12-01", null)
+                .andExpect(status().isBadRequest());
+
+        // Another organization sees none of it.
+        JsonNode created = body(send(root, "POST", "/api/platform/organizations", Map.of("name", "Report Isolation",
+                "adminUsername", "iso.admin")).andExpect(status().isCreated()));
+        String token = created.get("invitation").get("token").asString();
+        send(null, "POST", "/api/auth/link/complete", Map.of("token", token, "password", "iso-admin-password"))
+                .andExpect(status().isOk());
+        MockHttpSession other = Sessions.login(mvc, "iso.admin", "iso-admin-password");
+        assertThat(body(send(other, "GET", "/api/reports/ops/geofence-events", null)).get("total").asLong()).isZero();
+        assertThat(send(other, "GET", "/api/reports/ops/alerts.csv", null).andReturn().getResponse()
+                .getContentAsString().lines().count()).isEqualTo(1);
+    }
+
+    @Test
+    void exportHealthAndHeaders() throws Exception {
+        MockHttpSession root = Sessions.login(mvc, "saas-root", "saas-root-password");
+        var started = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/api/organization/export").session(root)).andReturn();
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .asyncDispatch(started)).andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(response.getHeader("Content-Disposition")).contains("fleetpro-export-");
+        var names = new java.util.ArrayList<String>();
+        String users = null;
+        try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(
+                response.getContentAsByteArray()))) {
+            for (var e = zip.getNextEntry(); e != null; e = zip.getNextEntry()) {
+                names.add(e.getName());
+                String text = new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                if (e.getName().equals("app_user.csv")) {
+                    users = text;
+                }
+            }
+        }
+        assertThat(names).contains("vehicle.csv", "app_user.csv", "audit_log.csv", "README.txt");
+        assertThat(users).contains("saas-root").doesNotContain("password_hash").doesNotContain("{bcrypt}");
+
+        // Viewers cannot export.
+        send(root, "POST", "/api/users", Map.of("username", "export.viewer", "password", "viewer-password-1",
+                "role", "VIEWER")).andExpect(status().isCreated());
+        MockHttpSession viewer = Sessions.login(mvc, "export.viewer", "viewer-password-1");
+        send(viewer, "GET", "/api/organization/export", null).andExpect(status().isForbidden());
+
+        // Readiness is public and checks the database; security headers are present.
+        var ready = send(null, "GET", "/api/health/ready", null).andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(ready.getContentAsString()).contains("\"database\":true");
+        assertThat(ready.getHeader("Permissions-Policy")).contains("camera=()");
+        assertThat(ready.getHeader("Content-Security-Policy")).contains("default-src");
+        assertThat(ready.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+    }
 }

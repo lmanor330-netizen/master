@@ -15,6 +15,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.security.web.servletapi.SecurityContextHolderAwareRequestFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -60,7 +61,9 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.svg",
                                 "/css/**", "/js/**", "/vendor/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/health", "/api/auth/csrf", "/api/auth/forgot")
+                        .requestMatchers(HttpMethod.HEAD, "/api/health", "/api/health/ready").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/health", "/api/health/ready", "/api/auth/csrf",
+                                "/api/auth/forgot")
                                 .permitAll()
                         // Invitation and password-reset links (token in the body; CSRF still required).
                         .requestMatchers(HttpMethod.POST, "/api/auth/link/inspect", "/api/auth/link/complete",
@@ -141,11 +144,19 @@ public class SecurityConfig {
                         // Cross-origin requests carry only the site origin (never paths); OpenStreetMap's tile
                         // servers require a Referer and block tile requests without one.
                         .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
-                        .frameOptions(frame -> frame.deny()))
+                        .frameOptions(frame -> frame.deny())
+                        // HSTS is Spring Security's default for HTTPS requests (max-age one year).
+                        // Browser features the app never uses are switched off for every page.
+                        .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy", PERMISSIONS_POLICY))
+                        .addHeaderWriter(new StaticHeadersWriter("Cross-Origin-Opener-Policy", "same-origin")))
                 .addFilterBefore(new LoginRateLimitFilter(attempts, json), UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(new SessionUserFilter(users, organizations), SecurityContextHolderAwareRequestFilter.class);
         return http.build();
     }
+
+    static final String PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), "
+            + "serial=(), bluetooth=(), midi=(), magnetometer=(), gyroscope=(), accelerometer=(), "
+            + "display-capture=()";
 
     private static String perm(Permission p) {
         return p.authority();

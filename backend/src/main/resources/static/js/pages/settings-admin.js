@@ -66,6 +66,11 @@ export async function company(content) {
             <label class="full"><span class="label">Address</span><textarea name="address" maxlength="300">${esc(o.address || '')}</textarea></label>
           </div><div data-result></div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">${icon('save')}Save profile</button></div></form>`,
+    }) + cardHtml({
+        title: 'Export company data', iconName: 'download',
+        subtitle: 'A ZIP file with one spreadsheet (CSV) per record type: vehicles, drivers, trips, fuel, expenses, maintenance, documents, GPS devices, geofences, alerts, users and the audit log.',
+        body: `<p class="muted">Passwords, sign-in links, the GPS server password and the contents of uploaded files are not included. The download is recorded in the audit log.</p>
+          <div class="form-actions"><a class="btn" href="/api/organization/export" download>${icon('download')}Download export</a></div>`,
     });
     const form = $('[data-form]', content);
     form.addEventListener('submit', async (e) => {

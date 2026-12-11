@@ -208,6 +208,16 @@ public class TraccarSettingsService {
         Optional<String> url = settings.get(URL);
         if (url.isPresent()) {
             try {
+                // Checked again when loaded: the host name may now resolve to a private address.
+                urlGuard.check(url.get());
+            } catch (IllegalArgumentException e) {
+                log.warn("Saved Traccar URL is not allowed for organization {}: {}", organizationId, e.getMessage());
+                return new Effective(Source.DATABASE, new TraccarProperties(null, settings.get(EMAIL).orElse(null),
+                        null, environment.connectTimeout(), environment.readTimeout()),
+                        "The saved GPS server URL is no longer allowed: " + e.getMessage()
+                                + ". Enter a different URL.");
+            }
+            try {
                 String password = settings.get(PASSWORD).map(cipher::decrypt).orElse(null);
                 return new Effective(Source.DATABASE, new TraccarProperties(url.get(), settings.get(EMAIL).orElse(null),
                         password, environment.connectTimeout(), environment.readTimeout()), null);

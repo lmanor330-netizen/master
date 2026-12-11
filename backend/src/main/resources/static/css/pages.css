@@ -290,7 +290,7 @@ p.hint { margin-top: calc(-1 * var(--space-2)); }
 
 /* Print: reports and profitability print without the app chrome --------------------------------------- */
 @media print {
-  .sidebar, .sidebar-backdrop, .header, .toolbar, .pagination, .row-actions, [data-print], .btn, .tabs { display: none !important; }
+  .sidebar, .sidebar-backdrop, .header, .app-banner, .toolbar, .pagination, .row-actions, [data-print], .btn, .tabs { display: none !important; }
   .app, .main, .page { display: block !important; margin: 0 !important; padding: 0 !important; }
   .card { break-inside: avoid; box-shadow: none !important; border: 1px solid #ccc !important; }
   body { background: #fff !important; color: #000 !important; }
