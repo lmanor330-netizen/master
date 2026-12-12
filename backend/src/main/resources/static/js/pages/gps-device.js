@@ -129,7 +129,7 @@ export async function render(container, { meta, params }) {
                 card.innerHTML = `${check.connected && !check.positionStale && check.latestPosition
                     ? alertHtml('success', 'The device is connected and sending valid GPS positions.') : ''}
                   ${stagesHtml(check)}${positionHtml(check)}${issuesHtml(check.issues)}
-                  <p class="hint">Checked ${esc(fmtDateTime(check.checkedAt))}.</p>`;
+                  <p class="hint check-time">Checked ${esc(fmtDateTime(check.checkedAt))}.</p>`;
             } catch (err) {
                 if (!destroyed) card.innerHTML = alertHtml('error', esc(err.message));
             }
